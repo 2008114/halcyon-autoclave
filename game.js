@@ -1,0 +1,696 @@
+(() => {
+  "use strict";
+
+  // ============================================================================
+  // 1. CANVAS & DIMENSIONS
+  // ============================================================================
+  const canvas = document.getElementById("gameCanvas");
+  const ctx = canvas.getContext("2d");
+
+  const LOGICAL_WIDTH = 960;
+  const LOGICAL_HEIGHT = 600;
+  const CHAMBER = {
+    x: 36,
+    y: 78,
+    width: LOGICAL_WIDTH - 72,
+    height: LOGICAL_HEIGHT - 114,
+  };
+
+  function resizeCanvas() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = LOGICAL_WIDTH * dpr;
+    canvas.height = LOGICAL_HEIGHT * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  // ============================================================================
+  // 2. GAME STATES & CONSTANTS
+  // ============================================================================
+  const GAME_STATES = {
+    MENU: "MENU",
+    PLAYING: "PLAYING",
+    PAUSED: "PAUSED",
+    LEVEL_CLEAR: "LEVEL_CLEAR",
+    GAME_OVER: "GAME_OVER",
+  };
+
+  const MODES = [
+    { id: "STEAM", key: "1", label: "STEAM JET", color: "#38bdf8", glow: "rgba(56, 189, 248, 0.45)" },
+    { id: "UV", key: "2", label: "UV PULSE", color: "#c084fc", glow: "rgba(192, 132, 252, 0.45)" },
+    { id: "CRYO", key: "3", label: "CRYO VENT", color: "#fbbf24", glow: "rgba(251, 191, 36, 0.45)" },
+  ];
+
+  // ============================================================================
+  // 3. CUSTOM STATE VARIABLES
+  // ============================================================================
+  const state = {
+    currentState: GAME_STATES.MENU,
+    score: 0,
+    highScore: Number(localStorage.getItem("halcyon_autoclave_high_score") || 0),
+    level: 1,
+    combo: 1,
+    comboTimer: 0,
+    pressure: 18,
+    maxPressure: 100,
+    temperature: 36,
+    activeModeIndex: 0,
+    levelTimer: 0,
+    screenShake: 0,
+    lastTime: 0,
+
+    player: {
+      x: LOGICAL_WIDTH / 2,
+      y: LOGICAL_HEIGHT / 2 + 40,
+      radius: 16,
+      speed: 290,
+      cooldown: 0,
+    },
+
+    mouse: {
+      x: LOGICAL_WIDTH / 2,
+      y: LOGICAL_HEIGHT / 2,
+      down: false,
+      inside: false,
+    },
+
+    keys: Object.create(null),
+    specimens: [],
+    pulses: [],
+    particles: [],
+  };
+
+  // ============================================================================
+  // 4. INPUT HANDLING (KEYBOARD & MOUSE)
+  // ============================================================================
+  function getCanvasCoords(clientX, clientY) {
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = LOGICAL_WIDTH / rect.width;
+    const scaleY = LOGICAL_HEIGHT / rect.height;
+    return {
+      x: (clientX - rect.left) * scaleX,
+      y: (clientY - rect.top) * scaleY,
+    };
+  }
+
+  canvas.addEventListener("mousemove", (e) => {
+    const pos = getCanvasCoords(e.clientX, e.clientY);
+    state.mouse.x = pos.x;
+    state.mouse.y = pos.y;
+    state.mouse.inside = true;
+  });
+
+  canvas.addEventListener("mouseleave", () => {
+    state.mouse.inside = false;
+    state.mouse.down = false;
+  });
+
+  canvas.addEventListener("mousedown", (e) => {
+    if (e.button !== 0) return;
+    const pos = getCanvasCoords(e.clientX, e.clientY);
+    state.mouse.x = pos.x;
+    state.mouse.y = pos.y;
+    state.mouse.down = true;
+
+    if (state.currentState === GAME_STATES.MENU) {
+      startNewGame();
+    } else if (state.currentState === GAME_STATES.PLAYING) {
+      fireSterilizerPulse();
+    } else if (state.currentState === GAME_STATES.LEVEL_CLEAR) {
+      advanceToNextLevel();
+    } else if (state.currentState === GAME_STATES.GAME_OVER) {
+      startNewGame();
+    }
+  });
+
+  window.addEventListener("mouseup", () => {
+    state.mouse.down = false;
+  });
+
+  window.addEventListener("keydown", (e) => {
+    const code = e.code;
+    state.keys[code] = true;
+
+    if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(code)) {
+      e.preventDefault();
+    }
+
+    if (code === "Digit1") state.activeModeIndex = 0;
+    if (code === "Digit2") state.activeModeIndex = 1;
+    if (code === "Digit3") state.activeModeIndex = 2;
+
+    if (code === "KeyQ") {
+      state.activeModeIndex = (state.activeModeIndex + MODES.length - 1) % MODES.length;
+    }
+    if (code === "KeyE") {
+      state.activeModeIndex = (state.activeModeIndex + 1) % MODES.length;
+    }
+
+    if (code === "KeyP" || code === "Escape") {
+      if (state.currentState === GAME_STATES.PLAYING) {
+        state.currentState = GAME_STATES.PAUSED;
+      } else if (state.currentState === GAME_STATES.PAUSED) {
+        state.currentState = GAME_STATES.PLAYING;
+      }
+    }
+
+    if (code === "KeyR" && (state.currentState === GAME_STATES.PLAYING || state.currentState === GAME_STATES.GAME_OVER || state.currentState === GAME_STATES.PAUSED)) {
+      startNewGame();
+    }
+
+    if (code === "Enter" || code === "Space") {
+      if (state.currentState === GAME_STATES.MENU) {
+        startNewGame();
+      } else if (state.currentState === GAME_STATES.PLAYING && code === "Space") {
+        fireSterilizerPulse();
+      } else if (state.currentState === GAME_STATES.LEVEL_CLEAR) {
+        advanceToNextLevel();
+      } else if (state.currentState === GAME_STATES.GAME_OVER && code === "Enter") {
+        startNewGame();
+      }
+    }
+  });
+
+  window.addEventListener("keyup", (e) => {
+    state.keys[e.code] = false;
+  });
+
+  // ============================================================================
+  // 5. GAME FLOW & LEVEL GENERATION
+  // ============================================================================
+  function startNewGame() {
+    state.score = 0;
+    state.level = 1;
+    state.combo = 1;
+    state.comboTimer = 0;
+    state.pressure = 18;
+    state.temperature = 36;
+    state.activeModeIndex = 0;
+    state.pulses = [];
+    state.particles = [];
+    state.player.x = LOGICAL_WIDTH / 2;
+    state.player.y = LOGICAL_HEIGHT / 2 + 40;
+    state.player.cooldown = 0;
+    spawnLevel(state.level);
+    state.currentState = GAME_STATES.PLAYING;
+  }
+
+  function advanceToNextLevel() {
+    state.level += 1;
+    state.pressure = Math.max(15, state.pressure - 22);
+    state.pulses = [];
+    spawnLevel(state.level);
+    state.currentState = GAME_STATES.PLAYING;
+  }
+
+  function spawnLevel(level) {
+    state.specimens = [];
+    state.levelTimer = 0;
+    const count = Math.min(5 + level * 2, 22);
+
+    for (let i = 0; i < count; i++) {
+      const modeIndex = i % MODES.length;
+      const radius = 15 + (i % 3) * 3;
+      const angle = Math.random() * Math.PI * 2;
+      const speed = 55 + level * 12 + Math.random() * 45;
+
+      let sx = CHAMBER.x + radius + 24 + Math.random() * (CHAMBER.width - radius * 2 - 48);
+      let sy = CHAMBER.y + radius + 24 + Math.random() * (CHAMBER.height - radius * 2 - 48);
+
+      // Keep initial spawn away from player center
+      const dx = sx - state.player.x;
+      const dy = sy - state.player.y;
+      if (Math.hypot(dx, dy) < 95) {
+        sx = CHAMBER.x + 60 + ((i * 73) % (CHAMBER.width - 120));
+        sy = CHAMBER.y + 60 + ((i * 47) % (CHAMBER.height - 120));
+      }
+
+      state.specimens.push({
+        x: sx,
+        y: sy,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        radius,
+        modeIndex,
+        hp: 1 + Math.floor((level - 1) / 3),
+        pulsePhase: Math.random() * Math.PI * 2,
+      });
+    }
+  }
+
+  function fireSterilizerPulse() {
+    if (state.player.cooldown > 0) return;
+
+    const dx = state.mouse.x - state.player.x;
+    const dy = state.mouse.y - state.player.y;
+    const dist = Math.hypot(dx, dy) || 1;
+    const speed = 520;
+
+    state.pulses.push({
+      x: state.player.x,
+      y: state.player.y,
+      vx: (dx / dist) * speed,
+      vy: (dy / dist) * speed,
+      radius: 7,
+      modeIndex: state.activeModeIndex,
+      life: 1.4,
+    });
+
+    state.player.cooldown = 0.18;
+    state.pressure = Math.min(state.maxPressure, state.pressure + 1.4);
+  }
+
+  function spawnParticles(x, y, color, count = 12) {
+    for (let i = 0; i < count; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const speed = 50 + Math.random() * 170;
+      state.particles.push({
+        x,
+        y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        radius: 2 + Math.random() * 3,
+        color,
+        life: 0.35 + Math.random() * 0.35,
+        maxLife: 0.7,
+      });
+    }
+  }
+
+  // ============================================================================
+  // 6. UPDATE LOGIC
+  // ============================================================================
+  function update(dt) {
+    if (state.currentState !== GAME_STATES.PLAYING) return;
+
+    state.levelTimer += dt;
+    state.player.cooldown = Math.max(0, state.player.cooldown - dt);
+    state.screenShake = Math.max(0, state.screenShake - dt * 18);
+
+    if (state.comboTimer > 0) {
+      state.comboTimer -= dt;
+      if (state.comboTimer <= 0) {
+        state.combo = 1;
+      }
+    }
+
+    // Player movement (WASD / Arrow Keys)
+    let moveX = 0;
+    let moveY = 0;
+    if (state.keys["KeyW"] || state.keys["ArrowUp"]) moveY -= 1;
+    if (state.keys["KeyS"] || state.keys["ArrowDown"]) moveY += 1;
+    if (state.keys["KeyA"] || state.keys["ArrowLeft"]) moveX -= 1;
+    if (state.keys["KeyD"] || state.keys["ArrowRight"]) moveX += 1;
+
+    if (moveX !== 0 || moveY !== 0) {
+      const len = Math.hypot(moveX, moveY);
+      state.player.x += (moveX / len) * state.player.speed * dt;
+      state.player.y += (moveY / len) * state.player.speed * dt;
+    }
+
+    // Clamp player inside chamber
+    const pPad = state.player.radius + 6;
+    state.player.x = Math.max(CHAMBER.x + pPad, Math.min(CHAMBER.x + CHAMBER.width - pPad, state.player.x));
+    state.player.y = Math.max(CHAMBER.y + pPad, Math.min(CHAMBER.y + CHAMBER.height - pPad, state.player.y));
+
+    // Passive autoclave pressure & temperature drift
+    state.pressure += (0.55 + state.specimens.length * 0.16) * dt;
+    state.temperature = 34 + state.pressure * 0.85;
+
+    // Update pulses
+    for (let i = state.pulses.length - 1; i >= 0; i--) {
+      const p = state.pulses[i];
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.life -= dt;
+
+      const outOfBounds =
+        p.x < CHAMBER.x ||
+        p.x > CHAMBER.x + CHAMBER.width ||
+        p.y < CHAMBER.y ||
+        p.y > CHAMBER.y + CHAMBER.height;
+
+      if (p.life <= 0 || outOfBounds) {
+        state.pulses.splice(i, 1);
+      }
+    }
+
+    // Update specimens & collisions
+    for (let i = state.specimens.length - 1; i >= 0; i--) {
+      const s = state.specimens[i];
+      s.x += s.vx * dt;
+      s.y += s.vy * dt;
+      s.pulsePhase += dt * 4;
+
+      if (s.x - s.radius < CHAMBER.x) {
+        s.x = CHAMBER.x + s.radius;
+        s.vx *= -1;
+      } else if (s.x + s.radius > CHAMBER.x + CHAMBER.width) {
+        s.x = CHAMBER.x + CHAMBER.width - s.radius;
+        s.vx *= -1;
+      }
+
+      if (s.y - s.radius < CHAMBER.y) {
+        s.y = CHAMBER.y + s.radius;
+        s.vy *= -1;
+      } else if (s.y + s.radius > CHAMBER.y + CHAMBER.height) {
+        s.y = CHAMBER.y + CHAMBER.height - s.radius;
+        s.vy *= -1;
+      }
+
+      // Specimen vs Player
+      const distPlayer = Math.hypot(s.x - state.player.x, s.y - state.player.y);
+      if (distPlayer < s.radius + state.player.radius) {
+        state.pressure = Math.min(state.maxPressure, state.pressure + 12 * dt * 5);
+        state.screenShake = 5;
+      }
+
+      // Specimen vs Pulses
+      for (let j = state.pulses.length - 1; j >= 0; j--) {
+        const p = state.pulses[j];
+        const dist = Math.hypot(s.x - p.x, s.y - p.y);
+        if (dist < s.radius + p.radius) {
+          state.pulses.splice(j, 1);
+
+          if (p.modeIndex === s.modeIndex) {
+            s.hp -= 1;
+            spawnParticles(s.x, s.y, MODES[s.modeIndex].color, 10);
+            if (s.hp <= 0) {
+              state.specimens.splice(i, 1);
+              state.score += 100 * state.combo;
+              state.combo = Math.min(8, state.combo + 1);
+              state.comboTimer = 2.6;
+              state.pressure = Math.max(10, state.pressure - 3.5);
+              if (state.score > state.highScore) {
+                state.highScore = state.score;
+                localStorage.setItem("halcyon_autoclave_high_score", String(state.highScore));
+              }
+            }
+          } else {
+            // Wrong sterilization mode increases pressure
+            state.pressure = Math.min(state.maxPressure, state.pressure + 5);
+            state.combo = 1;
+            state.screenShake = 4;
+            spawnParticles(s.x, s.y, "#ef4444", 6);
+          }
+          break;
+        }
+      }
+    }
+
+    // Update particles
+    for (let i = state.particles.length - 1; i >= 0; i--) {
+      const pt = state.particles[i];
+      pt.x += pt.vx * dt;
+      pt.y += pt.vy * dt;
+      pt.vx *= 0.96;
+      pt.vy *= 0.96;
+      pt.life -= dt;
+      if (pt.life <= 0) {
+        state.particles.splice(i, 1);
+      }
+    }
+
+    // Check win/loss conditions
+    if (state.pressure >= state.maxPressure) {
+      state.pressure = state.maxPressure;
+      state.currentState = GAME_STATES.GAME_OVER;
+    } else if (state.specimens.length === 0) {
+      state.currentState = GAME_STATES.LEVEL_CLEAR;
+    }
+  }
+
+  // ============================================================================
+  // 7. RENDERING SYSTEM
+  // ============================================================================
+  function render() {
+    ctx.save();
+    ctx.clearRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+
+    if (state.screenShake > 0) {
+      const sx = (Math.random() - 0.5) * state.screenShake;
+      const sy = (Math.random() - 0.5) * state.screenShake;
+      ctx.translate(sx, sy);
+    }
+
+    drawBackground();
+    drawChamber();
+    drawEntities();
+    drawHUD();
+    drawReticle();
+
+    if (state.currentState !== GAME_STATES.PLAYING) {
+      drawStateOverlay();
+    }
+
+    ctx.restore();
+  }
+
+  function drawBackground() {
+    const grad = ctx.createLinearGradient(0, 0, 0, LOGICAL_HEIGHT);
+    grad.addColorStop(0, "#0b121a");
+    grad.addColorStop(1, "#070b10");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+  }
+
+  function drawChamber() {
+    // Chamber interior
+    ctx.fillStyle = "#0e1722";
+    ctx.fillRect(CHAMBER.x, CHAMBER.y, CHAMBER.width, CHAMBER.height);
+
+    // Subtle sterilization grid
+    ctx.strokeStyle = "rgba(56, 189, 248, 0.06)";
+    ctx.lineWidth = 1;
+    const gridSize = 36;
+    ctx.beginPath();
+    for (let x = CHAMBER.x + gridSize; x < CHAMBER.x + CHAMBER.width; x += gridSize) {
+      ctx.moveTo(x, CHAMBER.y);
+      ctx.lineTo(x, CHAMBER.y + CHAMBER.height);
+    }
+    for (let y = CHAMBER.y + gridSize; y < CHAMBER.y + CHAMBER.height; y += gridSize) {
+      ctx.moveTo(CHAMBER.x, y);
+      ctx.lineTo(CHAMBER.x + CHAMBER.width, y);
+    }
+    ctx.stroke();
+
+    // Chamber border (glows red as pressure rises)
+    const danger = Math.max(0, (state.pressure - 65) / 35);
+    ctx.strokeStyle = danger > 0.2 ? `rgba(239, 68, 68, ${0.45 + danger * 0.55})` : "#263b4f";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(CHAMBER.x, CHAMBER.y, CHAMBER.width, CHAMBER.height);
+  }
+
+  function drawEntities() {
+    // Specimens
+    for (const s of state.specimens) {
+      const mode = MODES[s.modeIndex];
+      const pulse = Math.sin(s.pulsePhase) * 2;
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.radius + pulse, 0, Math.PI * 2);
+      ctx.fillStyle = mode.glow;
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.radius - 2, 0, Math.PI * 2);
+      ctx.fillStyle = "#0b121a";
+      ctx.fill();
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = mode.color;
+      ctx.stroke();
+
+      ctx.fillStyle = mode.color;
+      ctx.font = "bold 11px Segoe UI, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(mode.key, s.x, s.y + 0.5);
+      ctx.restore();
+    }
+
+    // Pulses
+    for (const p of state.pulses) {
+      const mode = MODES[p.modeIndex];
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+      ctx.fillStyle = mode.color;
+      ctx.fill();
+    }
+
+    // Particles
+    for (const pt of state.particles) {
+      ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, pt.radius, 0, Math.PI * 2);
+      ctx.fillStyle = pt.color;
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    // Player Drone
+    const activeMode = MODES[state.activeModeIndex];
+    const angle = Math.atan2(state.mouse.y - state.player.y, state.mouse.x - state.player.x);
+
+    ctx.save();
+    ctx.translate(state.player.x, state.player.y);
+    ctx.rotate(angle);
+
+    ctx.beginPath();
+    ctx.arc(0, 0, state.player.radius, 0, Math.PI * 2);
+    ctx.fillStyle = "#162433";
+    ctx.fill();
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = activeMode.color;
+    ctx.stroke();
+
+    // Nozzle barrel
+    ctx.fillStyle = activeMode.color;
+    ctx.fillRect(8, -3, 14, 6);
+    ctx.restore();
+  }
+
+  function drawHUD() {
+    ctx.fillStyle = "#94a3b8";
+    ctx.font = "600 13px Segoe UI, sans-serif";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+
+    ctx.fillText(`CYCLE ${state.level}`, 36, 28);
+    ctx.fillStyle = "#e2e8f0";
+    ctx.font = "700 18px Segoe UI, sans-serif";
+    ctx.fillText(`SCORE ${state.score}`, 36, 52);
+
+    ctx.fillStyle = "#94a3b8";
+    ctx.font = "600 13px Segoe UI, sans-serif";
+    ctx.fillText(`COMBO x${state.combo}`, 190, 52);
+
+    // Pressure Bar
+    const barX = 330;
+    const barY = 26;
+    const barW = 280;
+    const barH = 14;
+    const ratio = state.pressure / state.maxPressure;
+
+    ctx.fillStyle = "#162230";
+    ctx.fillRect(barX, barY, barW, barH);
+    ctx.fillStyle = ratio > 0.75 ? "#ef4444" : ratio > 0.5 ? "#f59e0b" : "#38bdf8";
+    ctx.fillRect(barX, barY, barW * ratio, barH);
+    ctx.strokeStyle = "#2d4359";
+    ctx.strokeRect(barX, barY, barW, barH);
+
+    ctx.fillStyle = "#cbd5e1";
+    ctx.font = "600 12px Segoe UI, sans-serif";
+    ctx.fillText(`PRESSURE ${Math.round(state.pressure)}%  |  TEMP ${Math.round(state.temperature)}°C`, barX, 54);
+
+    // Mode Selector
+    let modeX = 646;
+    for (let i = 0; i < MODES.length; i++) {
+      const m = MODES[i];
+      const selected = i === state.activeModeIndex;
+      ctx.fillStyle = selected ? m.glow : "#111b26";
+      ctx.fillRect(modeX, 22, 90, 34);
+      ctx.strokeStyle = selected ? m.color : "#263849";
+      ctx.lineWidth = selected ? 2 : 1;
+      ctx.strokeRect(modeX, 22, 90, 34);
+
+      ctx.fillStyle = selected ? "#ffffff" : "#94a3b8";
+      ctx.font = "700 11px Segoe UI, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(`[${m.key}] ${m.id}`, modeX + 45, 39);
+      modeX += 96;
+    }
+
+    // Bottom status bar
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#64748b";
+    ctx.font = "500 12px Segoe UI, sans-serif";
+    ctx.fillText("WASD / Arrows: Move   |   Mouse: Aim & Fire   |   1/2/3 or Q/E: Switch Mode   |   P: Pause", 36, LOGICAL_HEIGHT - 16);
+    ctx.textAlign = "right";
+    ctx.fillText(`HIGH SCORE ${state.highScore}`, LOGICAL_WIDTH - 36, LOGICAL_HEIGHT - 16);
+  }
+
+  function drawReticle() {
+    if (!state.mouse.inside || state.currentState !== GAME_STATES.PLAYING) return;
+    const mode = MODES[state.activeModeIndex];
+    const { x, y } = state.mouse;
+
+    ctx.save();
+    ctx.strokeStyle = mode.color;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(x, y, 10, 0, Math.PI * 2);
+    ctx.moveTo(x - 15, y);
+    ctx.lineTo(x - 6, y);
+    ctx.moveTo(x + 6, y);
+    ctx.lineTo(x + 15, y);
+    ctx.moveTo(x, y - 15);
+    ctx.lineTo(x, y - 6);
+    ctx.moveTo(x, y + 6);
+    ctx.lineTo(x, y + 15);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawStateOverlay() {
+    ctx.fillStyle = "rgba(6, 10, 15, 0.78)";
+    ctx.fillRect(CHAMBER.x, CHAMBER.y, CHAMBER.width, CHAMBER.height);
+
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+
+    const cx = LOGICAL_WIDTH / 2;
+    const cy = LOGICAL_HEIGHT / 2;
+
+    if (state.currentState === GAME_STATES.MENU) {
+      ctx.fillStyle = "#38bdf8";
+      ctx.font = "800 40px Segoe UI, sans-serif";
+      ctx.fillText("HALCYON AUTOCLAVE", cx, cy - 52);
+
+      ctx.fillStyle = "#cbd5e1";
+      ctx.font = "500 16px Segoe UI, sans-serif";
+      ctx.fillText("Match sterilization modes [1] Steam, [2] UV, [3] Cryo to neutralize specimens.", cx, cy + 2);
+      ctx.fillText("Prevent chamber overpressure. Click or press ENTER to begin Cycle 1.", cx, cy + 32);
+    } else if (state.currentState === GAME_STATES.PAUSED) {
+      ctx.fillStyle = "#e2e8f0";
+      ctx.font = "800 34px Segoe UI, sans-serif";
+      ctx.fillText("CHAMBER PAUSED", cx, cy - 16);
+      ctx.fillStyle = "#94a3b8";
+      ctx.font = "500 16px Segoe UI, sans-serif";
+      ctx.fillText("Press P or ESC to resume   |   R to restart", cx, cy + 24);
+    } else if (state.currentState === GAME_STATES.LEVEL_CLEAR) {
+      ctx.fillStyle = "#34d399";
+      ctx.font = "800 34px Segoe UI, sans-serif";
+      ctx.fillText(`CYCLE ${state.level} STERILIZED`, cx, cy - 22);
+      ctx.fillStyle = "#cbd5e1";
+      ctx.font = "500 16px Segoe UI, sans-serif";
+      ctx.fillText("Click or press ENTER to start the next cycle.", cx, cy + 22);
+    } else if (state.currentState === GAME_STATES.GAME_OVER) {
+      ctx.fillStyle = "#ef4444";
+      ctx.font = "800 36px Segoe UI, sans-serif";
+      ctx.fillText("CONTAINMENT BREACH", cx, cy - 34);
+      ctx.fillStyle = "#e2e8f0";
+      ctx.font = "600 18px Segoe UI, sans-serif";
+      ctx.fillText(`Final Score: ${state.score}   |   High Score: ${state.highScore}`, cx, cy + 8);
+      ctx.fillStyle = "#94a3b8";
+      ctx.font = "500 15px Segoe UI, sans-serif";
+      ctx.fillText("Click or press ENTER / R to restart.", cx, cy + 44);
+    }
+  }
+
+  // ============================================================================
+  // 8. MAIN GAME LOOP
+  // ============================================================================
+  function gameLoop(timestamp) {
+    if (!state.lastTime) state.lastTime = timestamp;
+    const dt = Math.min((timestamp - state.lastTime) / 1000, 0.05);
+    state.lastTime = timestamp;
+
+    update(dt);
+    render();
+    requestAnimationFrame(gameLoop);
+  }
+
+  resizeCanvas();
+  window.addEventListener("resize", resizeCanvas);
+  requestAnimationFrame(gameLoop);
+})();
