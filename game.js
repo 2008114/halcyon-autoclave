@@ -109,6 +109,13 @@
     ],
     eddiesEnabled: false,
     eddies: [],
+    tutorial: {
+      visible: true,
+      step: 0, // 0: Move, 1: Valve, 2: Sequence, 3: Sterilize, 4: Done
+      moved: false,
+      valved: false,
+      sequenced: false,
+    },
     specimens: [],
     pulses: [],
     particles: [],
@@ -244,6 +251,10 @@
 
     if (code === "KeyF" && state.currentState === GAME_STATES.PLAYING) {
       interactWithNearbyControl();
+    }
+
+    if (code === "KeyH" && state.currentState === GAME_STATES.PLAYING) {
+      state.tutorial.visible = !state.tutorial.visible;
     }
 
     if (code === "Enter" || code === "Space") {
@@ -423,6 +434,8 @@
       state.player.isMoving = true;
       state.player.walkPhase += dt * 12;
       if (moveX !== 0) state.player.facing = moveX > 0 ? 1 : -1;
+      state.tutorial.moved = true;
+      if (state.tutorial.step === 0) state.tutorial.step = 1;
     } else {
       state.player.isMoving = false;
     }
@@ -631,6 +644,8 @@
   function cycleValveState(valveId) {
     state.valves[valveId] = (state.valves[valveId] + 1) % VALVE_STATES.length;
     state.valveSpin[valveId] = 8;
+    state.tutorial.valved = true;
+    if (state.tutorial.step === 1) state.tutorial.step = 2;
 
     const ctrl = INTERACTABLES.find((c) => c.id === valveId);
     const vState = VALVE_STATES[state.valves[valveId]];
@@ -644,6 +659,8 @@
       if (state.sequenceStep >= state.valveSequence.length) {
         state.sequenceStep = 0;
         state.steamSurgeTimer = 1.6;
+        state.tutorial.sequenced = true;
+        if (state.tutorial.step === 2) state.tutorial.step = 3;
         state.pressure = Math.max(10, state.pressure - 18);
         state.score += 250;
         state.valveSequence = Math.random() < 0.5 ? ["VALVE_L", "VALVE_R"] : ["VALVE_R", "VALVE_L"];
@@ -1316,7 +1333,46 @@
         ctx.fillText(bannerText, LOGICAL_WIDTH / 2, CHAMBER.y + CHAMBER.height - 14);
         ctx.restore();
       }
+
+      if (state.level === 1 && state.tutorial.visible) {
+        drawTutorialOverlay();
+      }
     }
+  }
+
+  function drawTutorialOverlay() {
+    const steps = [
+      { title: "1. MOVEMENT", text: "Use WASD or Arrow Keys to move around the tidepool." },
+      { title: "2. STEAM VALVES", text: "Press F near a valve or Click a valve to cycle CLOSED / PARTIAL / OPEN." },
+      { title: "3. VALVE SEQUENCE", text: "Activate valves in the SEQ order above the chamber for a Steam Surge." },
+      { title: "4. STERILIZATION", text: "Keep Pressure in 25%–85% (Target 55%) until Sealed Trays reach 100%." },
+    ];
+    const current = steps[Math.min(state.tutorial.step, steps.length - 1)];
+
+    const boxX = CHAMBER.x + 14;
+    const boxY = CHAMBER.y + CHAMBER.height - 86;
+    const boxW = 410;
+    const boxH = 56;
+
+    ctx.save();
+    ctx.fillStyle = "rgba(11, 18, 26, 0.88)";
+    ctx.strokeStyle = "#38bdf8";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(boxX, boxY, boxW, boxH, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = "#38bdf8";
+    ctx.font = "800 11px Segoe UI, sans-serif";
+    ctx.fillText(`TUTORIAL — ${current.title}   [H: Hide]`, boxX + 12, boxY + 18);
+
+    ctx.fillStyle = "#e2e8f0";
+    ctx.font = "500 11px Segoe UI, sans-serif";
+    ctx.fillText(current.text, boxX + 12, boxY + 38);
+    ctx.restore();
   }
 
   function drawReticle() {
