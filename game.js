@@ -89,6 +89,13 @@
       VALVE_L: 0,
       VALVE_R: 0,
     },
+    valveSpin: {
+      VALVE_L: 0,
+      VALVE_R: 0,
+    },
+    valveSequence: ["VALVE_L", "VALVE_R"],
+    sequenceStep: 0,
+    steamSurgeTimer: 0,
     specimens: [],
     pulses: [],
     particles: [],
@@ -256,6 +263,10 @@
     state.activeModeIndex = 0;
     state.valves.VALVE_L = 0;
     state.valves.VALVE_R = 0;
+    state.valveSpin.VALVE_L = 0;
+    state.valveSpin.VALVE_R = 0;
+    state.sequenceStep = 0;
+    state.steamSurgeTimer = 0;
     state.pulses = [];
     state.particles = [];
     state.player.x = LOGICAL_WIDTH / 2;
@@ -358,6 +369,9 @@
     state.levelTimer += dt;
     state.player.cooldown = Math.max(0, state.player.cooldown - dt);
     state.player.interactTimer = Math.max(0, state.player.interactTimer - dt);
+    state.steamSurgeTimer = Math.max(0, state.steamSurgeTimer - dt);
+    state.valveSpin.VALVE_L = Math.max(0, state.valveSpin.VALVE_L - dt * 10);
+    state.valveSpin.VALVE_R = Math.max(0, state.valveSpin.VALVE_R - dt * 10);
     state.screenShake = Math.max(0, state.screenShake - dt * 18);
 
     if (state.comboTimer > 0) {
@@ -549,11 +563,30 @@
 
   function cycleValveState(valveId) {
     state.valves[valveId] = (state.valves[valveId] + 1) % VALVE_STATES.length;
+    state.valveSpin[valveId] = 8;
+
     const ctrl = INTERACTABLES.find((c) => c.id === valveId);
     const vState = VALVE_STATES[state.valves[valveId]];
     if (ctrl) {
       spawnParticles(ctrl.x, ctrl.y, vState.color, 10);
     }
+
+    // Check valve sequence progression
+    if (valveId === state.valveSequence[state.sequenceStep]) {
+      state.sequenceStep += 1;
+      if (state.sequenceStep >= state.valveSequence.length) {
+        state.sequenceStep = 0;
+        state.steamSurgeTimer = 1.6;
+        state.pressure = Math.max(10, state.pressure - 18);
+        state.score += 250;
+        state.valveSequence = Math.random() < 0.5 ? ["VALVE_L", "VALVE_R"] : ["VALVE_R", "VALVE_L"];
+        spawnParticles(AUTOCLAVE_CX, AUTOCLAVE_CY, "#bae6fd", 20);
+      }
+    } else {
+      state.sequenceStep = 0;
+      if (ctrl) spawnParticles(ctrl.x, ctrl.y, "#ef4444", 6);
+    }
+
     state.player.interactTimer = 0.25;
   }
 
@@ -785,18 +818,20 @@
     ctx.lineTo(nodeBX, nodeY - 2);
     ctx.stroke();
 
-    // Animated steam flow pulses along pipes
-    const flowOffset = (state.time * 48) % 36;
-    ctx.fillStyle = "rgba(186, 230, 253, 0.55)";
+    // Animated steam flow pulses along pipes (intensifies during steam surge)
+    const surgeActive = state.steamSurgeTimer > 0;
+    const flowSpeed = surgeActive ? 140 : 48;
+    const flowOffset = (state.time * flowSpeed) % 36;
+    ctx.fillStyle = surgeActive ? "rgba(224, 242, 254, 0.9)" : "rgba(186, 230, 253, 0.55)";
     for (let x = nodeAX + flowOffset; x < nodeBX; x += 36) {
       ctx.beginPath();
-      ctx.arc(x, nodeY, 2.5, 0, Math.PI * 2);
+      ctx.arc(x, nodeY, surgeActive ? 4 : 2.5, 0, Math.PI * 2);
       ctx.fill();
     }
 
     // 2. Valve Controls (left & right pipe junctions)
-    drawValveControl(cx - 115, nodeY - 14, state.valves.VALVE_L);
-    drawValveControl(cx + 115, nodeY - 14, state.valves.VALVE_R);
+    drawValveControl(cx - 115, nodeY - 14, state.valves.VALVE_L, state.valveSpin.VALVE_L);
+    drawValveControl(cx + 115, nodeY - 14, state.valves.VALVE_R, state.valveSpin.VALVE_R);
 
     // 3. Central Pressure Chamber
     ctx.fillStyle = "#1e293b";
@@ -843,12 +878,16 @@
     ctx.fillText("STEAM PIPES", cx - 115, nodeY + 22);
     ctx.fillText("VALVES", cx + 115, nodeY + 22);
 
+    const seqText = state.valveSequence.map((v) => (v === "VALVE_L" ? "L" : "R")).join(" → ");
+    ctx.fillStyle = state.steamSurgeTimer > 0 ? "#34d399" : "#38bdf8";
+    ctx.fillText(`SEQ: ${seqText} (${state.sequenceStep}/${state.valveSequence.length})`, cx, cy - 58);
+
     ctx.restore();
   }
 
-  function drawValveControl(x, y, valveStateIndex) {
+  function drawValveControl(x, y, valveStateIndex, spinBoost = 0) {
     const vState = VALVE_STATES[valveStateIndex];
-    const spinSpeed = valveStateIndex === 0 ? 0 : valveStateIndex === 1 ? 1.5 : 3.5;
+    const spinSpeed = (valveStateIndex === 0 ? 0 : valveStateIndex === 1 ? 1.5 : 3.5) + spinBoost;
     const angle = state.time * spinSpeed + valveStateIndex * 0.8;
 
     ctx.save();
