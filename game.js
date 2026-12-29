@@ -55,6 +55,7 @@
     temperature: 36,
     activeModeIndex: 0,
     levelTimer: 0,
+    time: 0,
     screenShake: 0,
     lastTime: 0,
 
@@ -78,6 +79,33 @@
     pulses: [],
     particles: [],
   };
+
+  // ============================================================================
+  // 3B. COASTAL TIDEPOOL ENVIRONMENT DATA
+  // ============================================================================
+  const WATERFALLS = [
+    { x: CHAMBER.x + 115, y: CHAMBER.y - 6, width: 24, height: 48 },
+    { x: CHAMBER.x + CHAMBER.width - 145, y: CHAMBER.y - 6, width: 18, height: 42 },
+  ];
+
+  const COASTAL_ROCKS = [
+    { x: CHAMBER.x + 28, y: CHAMBER.y + 34, rx: 38, ry: 22, rot: -0.2, color: "#1e2d38" },
+    { x: CHAMBER.x + 70, y: CHAMBER.y + 18, rx: 24, ry: 15, rot: 0.15, color: "#263845" },
+    { x: CHAMBER.x + CHAMBER.width - 34, y: CHAMBER.y + 42, rx: 42, ry: 24, rot: 0.25, color: "#1b2933" },
+    { x: CHAMBER.x + 42, y: CHAMBER.y + CHAMBER.height - 26, rx: 46, ry: 22, rot: 0.1, color: "#1c2b36" },
+    { x: CHAMBER.x + CHAMBER.width - 48, y: CHAMBER.y + CHAMBER.height - 28, rx: 52, ry: 24, rot: -0.18, color: "#21323f" },
+    { x: CHAMBER.x + CHAMBER.width / 2 - 190, y: CHAMBER.y + CHAMBER.height - 14, rx: 30, ry: 14, rot: 0.05, color: "#253744" },
+    { x: CHAMBER.x + CHAMBER.width / 2 + 165, y: CHAMBER.y + 14, rx: 32, ry: 15, rot: -0.1, color: "#233440" },
+  ];
+
+  const SEAWEED = [
+    { x: CHAMBER.x + 24, y: CHAMBER.y + CHAMBER.height - 32, blades: 4, h: 48, color: "#15803d" },
+    { x: CHAMBER.x + 56, y: CHAMBER.y + CHAMBER.height - 18, blades: 3, h: 36, color: "#16a34a" },
+    { x: CHAMBER.x + CHAMBER.width - 28, y: CHAMBER.y + CHAMBER.height - 34, blades: 4, h: 52, color: "#15803d" },
+    { x: CHAMBER.x + CHAMBER.width - 66, y: CHAMBER.y + CHAMBER.height - 18, blades: 3, h: 34, color: "#22c55e" },
+    { x: CHAMBER.x + 22, y: CHAMBER.y + 140, blades: 3, h: 38, color: "#16a34a" },
+    { x: CHAMBER.x + CHAMBER.width - 24, y: CHAMBER.y + 190, blades: 3, h: 40, color: "#15803d" },
+  ];
 
   // ============================================================================
   // 4. INPUT HANDLING (KEYBOARD & MOUSE)
@@ -280,6 +308,7 @@
   // 6. UPDATE LOGIC
   // ============================================================================
   function update(dt) {
+    state.time += dt;
     if (state.currentState !== GAME_STATES.PLAYING) return;
 
     state.levelTimer += dt;
@@ -447,37 +476,163 @@
 
   function drawBackground() {
     const grad = ctx.createLinearGradient(0, 0, 0, LOGICAL_HEIGHT);
-    grad.addColorStop(0, "#0b121a");
-    grad.addColorStop(1, "#070b10");
+    grad.addColorStop(0, "#0b1824");
+    grad.addColorStop(0.55, "#0d1f2d");
+    grad.addColorStop(1, "#071018");
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+
+    // Distant cove cliff silhouette
+    ctx.fillStyle = "#10202e";
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(LOGICAL_WIDTH, 0);
+    ctx.lineTo(LOGICAL_WIDTH, 92);
+    ctx.lineTo(0, 92);
+    ctx.closePath();
+    ctx.fill();
   }
 
   function drawChamber() {
-    // Chamber interior
-    ctx.fillStyle = "#0e1722";
+    // Shallow tidepool water base
+    const waterGrad = ctx.createRadialGradient(
+      LOGICAL_WIDTH / 2,
+      CHAMBER.y + CHAMBER.height * 0.48,
+      40,
+      LOGICAL_WIDTH / 2,
+      CHAMBER.y + CHAMBER.height * 0.5,
+      CHAMBER.width * 0.65
+    );
+    waterGrad.addColorStop(0, "#124254");
+    waterGrad.addColorStop(0.65, "#0c2d3d");
+    waterGrad.addColorStop(1, "#081e2b");
+    ctx.fillStyle = waterGrad;
     ctx.fillRect(CHAMBER.x, CHAMBER.y, CHAMBER.width, CHAMBER.height);
 
-    // Subtle sterilization grid
-    ctx.strokeStyle = "rgba(56, 189, 248, 0.06)";
-    ctx.lineWidth = 1;
-    const gridSize = 36;
+    // Animated shallow water caustics
+    ctx.save();
     ctx.beginPath();
-    for (let x = CHAMBER.x + gridSize; x < CHAMBER.x + CHAMBER.width; x += gridSize) {
-      ctx.moveTo(x, CHAMBER.y);
-      ctx.lineTo(x, CHAMBER.y + CHAMBER.height);
+    ctx.rect(CHAMBER.x, CHAMBER.y, CHAMBER.width, CHAMBER.height);
+    ctx.clip();
+
+    ctx.strokeStyle = "rgba(103, 232, 249, 0.065)";
+    ctx.lineWidth = 1.5;
+    for (let i = 0; i < 6; i++) {
+      const cx = CHAMBER.x + ((i * 170 + state.time * 12) % (CHAMBER.width + 120)) - 60;
+      const cy = CHAMBER.y + 90 + Math.sin(state.time * 0.7 + i) * 35 + (i % 2) * 180;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, 75 + (i % 3) * 20, 28 + (i % 2) * 12, 0.2, 0, Math.PI * 2);
+      ctx.stroke();
     }
-    for (let y = CHAMBER.y + gridSize; y < CHAMBER.y + CHAMBER.height; y += gridSize) {
-      ctx.moveTo(CHAMBER.x, y);
-      ctx.lineTo(CHAMBER.x + CHAMBER.width, y);
+
+    // Swaying seaweed
+    for (const sw of SEAWEED) {
+      for (let b = 0; b < sw.blades; b++) {
+        const offsetX = (b - (sw.blades - 1) / 2) * 7;
+        const sway = Math.sin(state.time * 1.9 + sw.x * 0.05 + b) * 9;
+        ctx.strokeStyle = sw.color;
+        ctx.lineWidth = 3.5;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(sw.x + offsetX, sw.y);
+        ctx.quadraticCurveTo(
+          sw.x + offsetX + sway * 0.6,
+          sw.y - sw.h * 0.5,
+          sw.x + offsetX + sway,
+          sw.y - sw.h
+        );
+        ctx.stroke();
+      }
     }
-    ctx.stroke();
+
+    // Coastal rocks & shoreline outcrops
+    for (const r of COASTAL_ROCKS) {
+      ctx.save();
+      ctx.translate(r.x, r.y);
+      ctx.rotate(r.rot);
+      ctx.fillStyle = r.color;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, r.rx, r.ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.16)";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Small waterfalls pouring into the tidepool
+    for (const wf of WATERFALLS) {
+      const wfGrad = ctx.createLinearGradient(wf.x, wf.y, wf.x, wf.y + wf.height);
+      wfGrad.addColorStop(0, "rgba(186, 230, 253, 0.65)");
+      wfGrad.addColorStop(1, "rgba(56, 189, 248, 0.12)");
+      ctx.fillStyle = wfGrad;
+      ctx.fillRect(wf.x, wf.y, wf.width, wf.height);
+
+      // Animated foam streaks
+      ctx.strokeStyle = "rgba(224, 242, 254, 0.55)";
+      ctx.lineWidth = 1.5;
+      for (let s = 0; s < 3; s++) {
+        const sx = wf.x + 4 + s * (wf.width / 3);
+        const sy = wf.y + ((state.time * 55 + s * 14) % (wf.height - 10));
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(sx, sy + 10);
+        ctx.stroke();
+      }
+
+      // Splash ripple at base
+      const rippleR = 10 + ((state.time * 18) % 14);
+      ctx.strokeStyle = `rgba(186, 230, 253, ${0.45 - ((rippleR - 10) / 14) * 0.4})`;
+      ctx.beginPath();
+      ctx.ellipse(wf.x + wf.width / 2, wf.y + wf.height, rippleR, rippleR * 0.35, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Industrial Autoclave Equipment (manifold pipes & submerged vents)
+    drawAutoclaveEquipment();
+
+    // Atmospheric volumetric light shafts
+    const shaftGrad = ctx.createLinearGradient(CHAMBER.x + 120, CHAMBER.y, CHAMBER.x + 340, CHAMBER.y + CHAMBER.height);
+    shaftGrad.addColorStop(0, "rgba(186, 230, 253, 0.11)");
+    shaftGrad.addColorStop(1, "rgba(186, 230, 253, 0)");
+    ctx.fillStyle = shaftGrad;
+    ctx.beginPath();
+    ctx.moveTo(CHAMBER.x + 90, CHAMBER.y);
+    ctx.lineTo(CHAMBER.x + 210, CHAMBER.y);
+    ctx.lineTo(CHAMBER.x + 420, CHAMBER.y + CHAMBER.height);
+    ctx.lineTo(CHAMBER.x + 230, CHAMBER.y + CHAMBER.height);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.restore();
 
     // Chamber border (glows red as pressure rises)
     const danger = Math.max(0, (state.pressure - 65) / 35);
-    ctx.strokeStyle = danger > 0.2 ? `rgba(239, 68, 68, ${0.45 + danger * 0.55})` : "#263b4f";
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = danger > 0.2 ? `rgba(239, 68, 68, ${0.45 + danger * 0.55})` : "#2e4b5e";
+    ctx.lineWidth = 2.5;
     ctx.strokeRect(CHAMBER.x, CHAMBER.y, CHAMBER.width, CHAMBER.height);
+  }
+
+  function drawAutoclaveEquipment() {
+    // Left & right brass/steel manifold pipes
+    ctx.fillStyle = "#334155";
+    ctx.fillRect(CHAMBER.x, CHAMBER.y + 85, 14, 150);
+    ctx.fillRect(CHAMBER.x + CHAMBER.width - 14, CHAMBER.y + 180, 14, 150);
+
+    // Pipe flanges & rivets
+    ctx.fillStyle = "#64748b";
+    ctx.fillRect(CHAMBER.x - 2, CHAMBER.y + 100, 18, 8);
+    ctx.fillRect(CHAMBER.x - 2, CHAMBER.y + 210, 18, 8);
+    ctx.fillRect(CHAMBER.x + CHAMBER.width - 16, CHAMBER.y + 195, 18, 8);
+    ctx.fillRect(CHAMBER.x + CHAMBER.width - 16, CHAMBER.y + 305, 18, 8);
+
+    // Active indicator LEDs on autoclave manifolds
+    const ledColor = state.pressure > 75 ? "#ef4444" : "#38bdf8";
+    ctx.fillStyle = ledColor;
+    ctx.beginPath();
+    ctx.arc(CHAMBER.x + 7, CHAMBER.y + 155, 3, 0, Math.PI * 2);
+    ctx.arc(CHAMBER.x + CHAMBER.width - 7, CHAMBER.y + 250, 3, 0, Math.PI * 2);
+    ctx.fill();
   }
 
   function drawEntities() {
