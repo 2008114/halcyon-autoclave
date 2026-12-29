@@ -99,6 +99,10 @@
     valveSequence: ["VALVE_L", "VALVE_R"],
     sequenceStep: 0,
     steamSurgeTimer: 0,
+    unsafeTimer: 0,
+    maxUnsafeTime: 4.0,
+    safetyInterruptTimer: 0,
+    steamReleaseCooldown: 0,
     trays: [
       { id: 1, progress: 0, sterilized: false },
       { id: 2, progress: 0, sterilized: false },
@@ -277,6 +281,9 @@
     state.valveSpin.VALVE_R = 0;
     state.sequenceStep = 0;
     state.steamSurgeTimer = 0;
+    state.unsafeTimer = 0;
+    state.safetyInterruptTimer = 0;
+    state.steamReleaseCooldown = 0;
     state.pulses = [];
     state.particles = [];
     state.player.x = LOGICAL_WIDTH / 2;
@@ -384,6 +391,8 @@
     state.player.cooldown = Math.max(0, state.player.cooldown - dt);
     state.player.interactTimer = Math.max(0, state.player.interactTimer - dt);
     state.steamSurgeTimer = Math.max(0, state.steamSurgeTimer - dt);
+    state.safetyInterruptTimer = Math.max(0, state.safetyInterruptTimer - dt);
+    state.steamReleaseCooldown = Math.max(0, state.steamReleaseCooldown - dt);
     state.valveSpin.VALVE_L = Math.max(0, state.valveSpin.VALVE_L - dt * 10);
     state.valveSpin.VALVE_R = Math.max(0, state.valveSpin.VALVE_R - dt * 10);
     state.screenShake = Math.max(0, state.screenShake - dt * 18);
@@ -432,6 +441,7 @@
     // Sealed tray sterilization progress (only advances within safe pressure band)
     const inSafeBand = state.pressure >= state.minSafePressure && state.pressure <= state.maxSafePressure;
     if (inSafeBand) {
+      state.unsafeTimer = Math.max(0, state.unsafeTimer - dt * 1.5);
       const rate = state.steamSurgeTimer > 0 ? 20 : 12;
       for (const tray of state.trays) {
         if (!tray.sterilized) {
@@ -442,6 +452,28 @@
             spawnParticles(AUTOCLAVE_CX, AUTOCLAVE_CY + 20, "#34d399", 14);
           }
         }
+      }
+    } else {
+      state.unsafeTimer += dt;
+
+      // Steam release animation when overpressurized
+      if (state.pressure > state.maxSafePressure && state.steamReleaseCooldown <= 0) {
+        state.steamReleaseCooldown = 0.14;
+        spawnParticles(AUTOCLAVE_CX - 35, AUTOCLAVE_CY - 34, "#e2e8f0", 5);
+        spawnParticles(AUTOCLAVE_CX + 35, AUTOCLAVE_CY - 34, "#e2e8f0", 5);
+      }
+
+      // Interrupt sterilization if unsafe for too long
+      if (state.unsafeTimer >= state.maxUnsafeTime) {
+        state.unsafeTimer = 0;
+        state.safetyInterruptTimer = 2.2;
+        state.screenShake = 6;
+        for (const tray of state.trays) {
+          if (!tray.sterilized) tray.progress = 0;
+        }
+        // Automatic safety feedback: nudge pressure toward targetPressure
+        state.pressure += (state.targetPressure - state.pressure) * 0.45;
+        spawnParticles(AUTOCLAVE_CX, AUTOCLAVE_CY, "#ef4444", 18);
       }
     }
 
@@ -902,6 +934,20 @@
     // 4. Pressure Gauge (mounted on top of Central Chamber)
     drawPressureGauge(cx, cy - 38, state.pressure / state.maxPressure);
 
+    // Warning Lights on Central Chamber corners
+    const nearUnsafe = state.pressure > state.maxSafePressure - 10 || state.pressure < state.minSafePressure + 5;
+    const isUnsafe = state.pressure > state.maxSafePressure || state.pressure < state.minSafePressure;
+    if (nearUnsafe) {
+      const blink = Math.sin(state.time * (isUnsafe ? 16 : 7)) > 0;
+      if (blink) {
+        ctx.fillStyle = isUnsafe ? "#ef4444" : "#f59e0b";
+        ctx.beginPath();
+        ctx.arc(cx - 54, cy - 26, 4.5, 0, Math.PI * 2);
+        ctx.arc(cx + 54, cy - 26, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
     // 5. Two Connected Processing Nodes (Node A: Input, Node B: Output)
     drawProcessingNode(nodeAX, nodeY, "NODE A", "IN", "#38bdf8");
     drawProcessingNode(nodeBX, nodeY, "NODE B", "OUT", "#34d399");
@@ -1239,6 +1285,34 @@
     ctx.fillText("WASD / Arrows: Move   |   Mouse: Aim & Fire   |   1/2/3 or Q/E: Switch Mode   |   P: Pause", 36, LOGICAL_HEIGHT - 16);
     ctx.textAlign = "right";
     ctx.fillText(`HIGH SCORE ${state.highScore}`, LOGICAL_WIDTH - 36, LOGICAL_HEIGHT - 16);
+
+    // Pressure Warning / Safety Interrupt Banner
+    if (state.currentState === GAME_STATES.PLAYING) {
+      let bannerText = "";
+      let bannerColor = "#f59e0b";
+
+      if (state.safetyInterruptTimer > 0) {
+        bannerText = "AUTO-SAFETY: STERILIZATION INTERRUPTED — PRESSURE RESET";
+        bannerColor = "#ef4444";
+      } else if (state.pressure > state.maxSafePressure) {
+        const rem = Math.max(0, state.maxUnsafeTime - state.unsafeTimer).toFixed(1);
+        bannerText = `OVERPRESSURE WARNING! VENT STEAM (${rem}s)`;
+        bannerColor = "#ef4444";
+      } else if (state.pressure < state.minSafePressure) {
+        const rem = Math.max(0, state.maxUnsafeTime - state.unsafeTimer).toFixed(1);
+        bannerText = `LOW PRESSURE WARNING! CLOSE VALVES (${rem}s)`;
+        bannerColor = "#f59e0b";
+      }
+
+      if (bannerText) {
+        ctx.save();
+        ctx.textAlign = "center";
+        ctx.fillStyle = bannerColor;
+        ctx.font = "800 13px Segoe UI, sans-serif";
+        ctx.fillText(bannerText, LOGICAL_WIDTH / 2, CHAMBER.y + CHAMBER.height - 14);
+        ctx.restore();
+      }
+    }
   }
 
   function drawReticle() {
