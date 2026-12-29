@@ -51,6 +51,7 @@
   // ============================================================================
   const state = {
     currentState: GAME_STATES.MENU,
+    showInstructions: false,
     score: 0,
     highScore: Number(localStorage.getItem("halcyon_autoclave_high_score") || 0),
     level: 1,
@@ -224,10 +225,35 @@
     state.mouse.down = true;
 
     if (state.currentState === GAME_STATES.MENU) {
-      startNewGame();
+      if (state.showInstructions) {
+        if (isInsideRect(pos.x, pos.y, LOGICAL_WIDTH / 2 - 110, LOGICAL_HEIGHT / 2 + 120, 220, 40)) {
+          state.showInstructions = false;
+        }
+      } else {
+        const cx = LOGICAL_WIDTH / 2;
+        const cy = LOGICAL_HEIGHT / 2;
+        if (isInsideRect(pos.x, pos.y, cx - 110, cy + 10, 220, 40)) {
+          startNewGame();
+        } else if (isInsideRect(pos.x, pos.y, cx - 110, cy + 60, 220, 40)) {
+          state.showInstructions = true;
+        } else if (isInsideRect(pos.x, pos.y, cx - 110, cy + 110, 220, 40)) {
+          state.showInstructions = false;
+          window.close();
+        }
+      }
     } else if (state.currentState === GAME_STATES.PLAYING) {
       if (!tryClickValve(pos.x, pos.y)) {
         fireSterilizerPulse();
+      }
+    } else if (state.currentState === GAME_STATES.PAUSED) {
+      const cx = LOGICAL_WIDTH / 2;
+      const cy = LOGICAL_HEIGHT / 2;
+      if (isInsideRect(pos.x, pos.y, cx - 110, cy + 4, 220, 38)) {
+        state.currentState = GAME_STATES.PLAYING;
+      } else if (isInsideRect(pos.x, pos.y, cx - 110, cy + 50, 220, 38)) {
+        restartCurrentLevel();
+      } else if (isInsideRect(pos.x, pos.y, cx - 110, cy + 96, 220, 38)) {
+        startNewGame();
       }
     } else if (state.currentState === GAME_STATES.LEVEL_CLEAR) {
       if (isInsideButton(pos.x, pos.y)) {
@@ -235,7 +261,7 @@
       }
     } else if (state.currentState === GAME_STATES.GAME_OVER) {
       if (isInsideButton(pos.x, pos.y)) {
-        startNewGame();
+        restartCurrentLevel();
       }
     }
   });
@@ -327,6 +353,32 @@
     state.unsafeTimer = 0;
     state.safetyInterruptTimer = 0;
     state.steamReleaseCooldown = 0;
+    state.pulses = [];
+    state.particles = [];
+    state.player.x = LOGICAL_WIDTH / 2;
+    state.player.y = LOGICAL_HEIGHT / 2 + 40;
+    state.player.vx = 0;
+    state.player.vy = 0;
+    state.player.cooldown = 0;
+    state.frictionMode = "HIGH";
+    state.frictionTimer = 0;
+    spawnLevel(state.level);
+    state.currentState = GAME_STATES.PLAYING;
+  }
+
+  function restartCurrentLevel() {
+    state.pressure = 45;
+    state.temperature = 36;
+    state.unsafeTimer = 0;
+    state.safetyInterruptTimer = 0;
+    state.steamReleaseCooldown = 0;
+    state.steamSurgeTimer = 0;
+    state.valves.VALVE_L = 0;
+    state.valves.VALVE_R = 0;
+    state.valves.VALVE_C = 0;
+    state.valveSpin.VALVE_L = 0;
+    state.valveSpin.VALVE_R = 0;
+    state.valveSpin.VALVE_C = 0;
     state.pulses = [];
     state.particles = [];
     state.player.x = LOGICAL_WIDTH / 2;
@@ -1697,21 +1749,41 @@
     const cy = LOGICAL_HEIGHT / 2;
 
     if (state.currentState === GAME_STATES.MENU) {
-      ctx.fillStyle = "#38bdf8";
-      ctx.font = "800 40px Segoe UI, sans-serif";
-      ctx.fillText("HALCYON AUTOCLAVE", cx, cy - 52);
+      if (state.showInstructions) {
+        ctx.fillStyle = "#38bdf8";
+        ctx.font = "800 30px Segoe UI, sans-serif";
+        ctx.fillText("TIDEPOOL AUTOCLAVE MANUAL", cx, cy - 115);
 
-      ctx.fillStyle = "#cbd5e1";
-      ctx.font = "500 16px Segoe UI, sans-serif";
-      ctx.fillText("Match sterilization modes [1] Steam, [2] UV, [3] Cryo to neutralize specimens.", cx, cy + 2);
-      ctx.fillText("Prevent chamber overpressure. Click or press ENTER to begin Cycle 1.", cx, cy + 32);
+        ctx.fillStyle = "#cbd5e1";
+        ctx.font = "500 14px Segoe UI, sans-serif";
+        ctx.fillText("• Move: WASD or Arrow Keys (watch for ZERO-friction slippery cycles!)", cx, cy - 62);
+        ctx.fillText("• Fire Sterilizer: Left Click or Spacebar  |  Switch Mode: 1, 2, 3 or Q / E", cx, cy - 32);
+        ctx.fillText("• Steam Valves: Press F near a valve or Click it to cycle CLOSED / PARTIAL / OPEN", cx, cy - 2);
+        ctx.fillText("• Sequence & Pressure: Match the SEQ order & keep Pressure in 25%–85%", cx, cy + 28);
+        ctx.fillText("• Level 2+: Coordinate 3 Nodes & avoid blocking Moon-Tide Eddies (SURGE!)", cx, cy + 58);
+
+        drawOverlayButton(cx, cy + 140, "BACK TO MENU", "#38bdf8", 220, 40);
+      } else {
+        ctx.fillStyle = "#38bdf8";
+        ctx.font = "800 42px Segoe UI, sans-serif";
+        ctx.fillText("HALCYON AUTOCLAVE", cx, cy - 82);
+
+        ctx.fillStyle = "#94a3b8";
+        ctx.font = "600 15px Segoe UI, sans-serif";
+        ctx.fillText("A Sheltered Cove Tidepool Action-Puzzle Adventure", cx, cy - 42);
+
+        drawOverlayButton(cx, cy + 30, "PLAY", "#34d399", 220, 40);
+        drawOverlayButton(cx, cy + 80, "INSTRUCTIONS", "#38bdf8", 220, 40);
+        drawOverlayButton(cx, cy + 130, "EXIT", "#64748b", 220, 40);
+      }
     } else if (state.currentState === GAME_STATES.PAUSED) {
       ctx.fillStyle = "#e2e8f0";
       ctx.font = "800 34px Segoe UI, sans-serif";
-      ctx.fillText("CHAMBER PAUSED", cx, cy - 16);
-      ctx.fillStyle = "#94a3b8";
-      ctx.font = "500 16px Segoe UI, sans-serif";
-      ctx.fillText("Press P or ESC to resume   |   R to restart", cx, cy + 24);
+      ctx.fillText("CHAMBER PAUSED", cx, cy - 52);
+
+      drawOverlayButton(cx, cy + 23, "RESUME", "#34d399", 220, 38);
+      drawOverlayButton(cx, cy + 69, "RESTART LEVEL", "#38bdf8", 220, 38);
+      drawOverlayButton(cx, cy + 115, "RESTART GAME", "#f59e0b", 220, 38);
     } else if (state.currentState === GAME_STATES.LEVEL_CLEAR) {
       ctx.fillStyle = "#34d399";
       ctx.font = "800 34px Segoe UI, sans-serif";
@@ -1731,15 +1803,15 @@
     }
   }
 
-  function isInsideButton(mx, my) {
-    const bx = LOGICAL_WIDTH / 2 - 120;
-    const by = LOGICAL_HEIGHT / 2 + 22;
-    return mx >= bx && mx <= bx + 240 && my >= by && my <= by + 44;
+  function isInsideRect(mx, my, x, y, w, h) {
+    return mx >= x && mx <= x + w && my >= y && my <= y + h;
   }
 
-  function drawOverlayButton(cx, cy, label, color) {
-    const w = 240;
-    const h = 44;
+  function isInsideButton(mx, my) {
+    return isInsideRect(mx, my, LOGICAL_WIDTH / 2 - 120, LOGICAL_HEIGHT / 2 + 22, 240, 44);
+  }
+
+  function drawOverlayButton(cx, cy, label, color, w = 240, h = 44) {
     const bx = cx - w / 2;
     const by = cy - h / 2;
 
