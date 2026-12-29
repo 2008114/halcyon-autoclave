@@ -113,6 +113,10 @@
       { id: 1, progress: 0, sterilized: false },
       { id: 2, progress: 0, sterilized: false },
     ],
+    nodes: [
+      { id: "A", name: "NODE A", x: AUTOCLAVE_CX - 190, y: AUTOCLAVE_CY + 8, valveId: "VALVE_L", pressure: 45, progress: 0, sterilized: false, color: "#38bdf8" },
+      { id: "B", name: "NODE B", x: AUTOCLAVE_CX + 190, y: AUTOCLAVE_CY + 8, valveId: "VALVE_R", pressure: 45, progress: 0, sterilized: false, color: "#34d399" },
+    ],
     eddiesEnabled: false,
     eddies: [],
     tutorial: {
@@ -347,7 +351,28 @@
           { x: CHAMBER.x + 620, y: CHAMBER.y + 150, vx: -34, vy: 28, r: 26 },
         ]
       : [];
+    state.nodes = level === 1
+      ? [
+          { id: "A", name: "NODE A", x: AUTOCLAVE_CX - 190, y: AUTOCLAVE_CY + 8, valveId: "VALVE_L", pressure: 45, progress: 0, sterilized: false, color: "#38bdf8" },
+          { id: "B", name: "NODE B", x: AUTOCLAVE_CX + 190, y: AUTOCLAVE_CY + 8, valveId: "VALVE_R", pressure: 45, progress: 0, sterilized: false, color: "#34d399" },
+        ]
+      : [
+          { id: "A", name: "NODE A", x: AUTOCLAVE_CX - 190, y: AUTOCLAVE_CY + 8, valveId: "VALVE_L", pressure: 45, progress: 0, sterilized: false, color: "#38bdf8" },
+          { id: "B", name: "NODE B", x: AUTOCLAVE_CX + 190, y: AUTOCLAVE_CY + 8, valveId: "VALVE_R", pressure: 45, progress: 0, sterilized: false, color: "#34d399" },
+          { id: "C", name: "NODE C", x: AUX_VALVE.x + 80, y: AUX_VALVE.y + 14, valveId: "VALVE_C", pressure: 45, progress: 0, sterilized: false, color: "#c084fc" },
+        ];
+    state.valveSequence = level === 1 ? ["VALVE_L", "VALVE_R"] : ["VALVE_L", "VALVE_R", "VALVE_C"];
+    state.sequenceStep = 0;
     state.trays = level === 1
+      ? [
+          { id: 1, progress: 0, sterilized: false },
+          { id: 2, progress: 0, sterilized: false },
+        ]
+      : [
+          { id: 1, progress: 0, sterilized: false },
+          { id: 2, progress: 0, sterilized: false },
+          { id: 3, progress: 0, sterilized: false },
+        ];
       ? [
           { id: 1, progress: 0, sterilized: false },
           { id: 2, progress: 0, sterilized: false },
@@ -490,6 +515,19 @@
       (state.level >= 2 ? VALVE_STATES[state.valves.VALVE_C].pressureRate * 0.6 : 0);
     state.pressure = Math.max(0, state.pressure + (valveDelta + state.specimens.length * 0.14) * dt);
     state.temperature = 34 + state.pressure * 0.85;
+
+    // Update independent node pressures & sterilization progress
+    for (const node of state.nodes) {
+      const vRate = VALVE_STATES[state.valves[node.valveId]].pressureRate;
+      node.pressure = Math.max(0, Math.min(state.maxPressure, node.pressure + (vRate + state.specimens.length * 0.06) * dt));
+      if (node.pressure >= state.minSafePressure && node.pressure <= state.maxSafePressure && !node.sterilized) {
+        node.progress = Math.min(100, node.progress + 10 * dt);
+        if (node.progress >= 100) {
+          node.sterilized = true;
+          state.score += 100;
+        }
+      }
+    }
 
     // Update moving moon-tide eddies in Level 2+
     if (state.eddiesEnabled) {
@@ -1069,9 +1107,10 @@
       }
     }
 
-    // 5. Two Connected Processing Nodes (Node A: Input, Node B: Output)
-    drawProcessingNode(nodeAX, nodeY, "NODE A", "IN", "#38bdf8");
-    drawProcessingNode(nodeBX, nodeY, "NODE B", "OUT", "#34d399");
+    // 5. Interconnected Processing Nodes (independent pressure & sterilization progress)
+    for (const node of state.nodes) {
+      drawProcessingNode(node.x, node.y, node.name, `${Math.round(node.pressure)}%`, node.color, node.progress / 100);
+    }
 
     // 6. Component Labels
     ctx.fillStyle = "#cbd5e1";
@@ -1154,17 +1193,26 @@
     ctx.restore();
   }
 
-  function drawProcessingNode(x, y, name, ioLabel, color) {
+  function drawProcessingNode(x, y, name, ioLabel, color, progressRatio = 0) {
     ctx.save();
     ctx.translate(x, y);
 
     ctx.fillStyle = "#162230";
-    ctx.strokeStyle = color;
+    ctx.strokeStyle = "#334155";
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.arc(0, 0, 22, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
+
+    // Sterilization progress arc around node
+    if (progressRatio > 0) {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, 22, -Math.PI / 2, -Math.PI / 2 + progressRatio * Math.PI * 2);
+      ctx.stroke();
+    }
 
     // Input/Output Indicator LED
     ctx.fillStyle = color;
