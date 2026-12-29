@@ -40,6 +40,12 @@
     { id: "CRYO", key: "3", label: "CRYO VENT", color: "#fbbf24", glow: "rgba(251, 191, 36, 0.45)" },
   ];
 
+  const VALVE_STATES = [
+    { id: "CLOSED", label: "CLOSED", color: "#ef4444", ventRate: 0 },
+    { id: "PARTIAL", label: "PARTIAL", color: "#f59e0b", ventRate: 1.2 },
+    { id: "OPEN", label: "OPEN", color: "#34d399", ventRate: 2.8 },
+  ];
+
   // ============================================================================
   // 3. CUSTOM STATE VARIABLES
   // ============================================================================
@@ -79,6 +85,10 @@
     },
 
     keys: Object.create(null),
+    valves: {
+      VALVE_L: 0,
+      VALVE_R: 0,
+    },
     specimens: [],
     pulses: [],
     particles: [],
@@ -167,7 +177,9 @@
     if (state.currentState === GAME_STATES.MENU) {
       startNewGame();
     } else if (state.currentState === GAME_STATES.PLAYING) {
-      fireSterilizerPulse();
+      if (!tryClickValve(pos.x, pos.y)) {
+        fireSterilizerPulse();
+      }
     } else if (state.currentState === GAME_STATES.LEVEL_CLEAR) {
       advanceToNextLevel();
     } else if (state.currentState === GAME_STATES.GAME_OVER) {
@@ -242,6 +254,8 @@
     state.pressure = 18;
     state.temperature = 36;
     state.activeModeIndex = 0;
+    state.valves.VALVE_L = 0;
+    state.valves.VALVE_R = 0;
     state.pulses = [];
     state.particles = [];
     state.player.x = LOGICAL_WIDTH / 2;
@@ -380,8 +394,11 @@
     // Resolve solid collisions with autoclave, nodes, platforms, and rocks
     resolvePlayerCollisions();
 
-    // Passive autoclave pressure & temperature drift
-    state.pressure += (0.55 + state.specimens.length * 0.16) * dt;
+    // Passive autoclave pressure & temperature drift (offset by open/partial valves)
+    const valveVent =
+      VALVE_STATES[state.valves.VALVE_L].ventRate +
+      VALVE_STATES[state.valves.VALVE_R].ventRate;
+    state.pressure = Math.max(10, state.pressure + (0.55 + state.specimens.length * 0.16 - valveVent) * dt);
     state.temperature = 34 + state.pressure * 0.85;
 
     // Update pulses
@@ -530,6 +547,26 @@
     return null;
   }
 
+  function cycleValveState(valveId) {
+    state.valves[valveId] = (state.valves[valveId] + 1) % VALVE_STATES.length;
+    const ctrl = INTERACTABLES.find((c) => c.id === valveId);
+    const vState = VALVE_STATES[state.valves[valveId]];
+    if (ctrl) {
+      spawnParticles(ctrl.x, ctrl.y, vState.color, 10);
+    }
+    state.player.interactTimer = 0.25;
+  }
+
+  function tryClickValve(mx, my) {
+    for (const ctrl of INTERACTABLES) {
+      if ((ctrl.id === "VALVE_L" || ctrl.id === "VALVE_R") && Math.hypot(mx - ctrl.x, my - ctrl.y) <= 22) {
+        cycleValveState(ctrl.id);
+        return true;
+      }
+    }
+    return false;
+  }
+
   function interactWithNearbyControl() {
     const ctrl = getNearbyControl();
     if (!ctrl || state.player.cooldown > 0) return;
@@ -538,8 +575,7 @@
     state.player.interactTimer = 0.25;
 
     if (ctrl.id === "VALVE_L" || ctrl.id === "VALVE_R") {
-      state.pressure = Math.max(10, state.pressure - 12);
-      spawnParticles(ctrl.x, ctrl.y, "#bae6fd", 14);
+      cycleValveState(ctrl.id);
     } else if (ctrl.id === "TRAYS") {
       state.pressure = Math.max(10, state.pressure - 8);
       state.score += 50;
@@ -759,8 +795,8 @@
     }
 
     // 2. Valve Controls (left & right pipe junctions)
-    drawValveControl(cx - 115, nodeY - 14, state.time * (1 + state.pressure / 50));
-    drawValveControl(cx + 115, nodeY - 14, -state.time * (1 + state.pressure / 50));
+    drawValveControl(cx - 115, nodeY - 14, state.valves.VALVE_L);
+    drawValveControl(cx + 115, nodeY - 14, state.valves.VALVE_R);
 
     // 3. Central Pressure Chamber
     ctx.fillStyle = "#1e293b";
@@ -810,21 +846,43 @@
     ctx.restore();
   }
 
-  function drawValveControl(x, y, angle) {
+  function drawValveControl(x, y, valveStateIndex) {
+    const vState = VALVE_STATES[valveStateIndex];
+    const spinSpeed = valveStateIndex === 0 ? 0 : valveStateIndex === 1 ? 1.5 : 3.5;
+    const angle = state.time * spinSpeed + valveStateIndex * 0.8;
+
     ctx.save();
     ctx.translate(x, y);
     ctx.fillStyle = "#475569";
     ctx.fillRect(-2, 0, 4, 14);
+
+    // Handwheel
+    ctx.save();
     ctx.rotate(angle);
-    ctx.strokeStyle = "#f59e0b";
+    ctx.strokeStyle = vState.color;
     ctx.lineWidth = 2.5;
     ctx.beginPath();
-    ctx.arc(0, 0, 8, 0, Math.PI * 2);
-    ctx.moveTo(-8, 0);
-    ctx.lineTo(8, 0);
-    ctx.moveTo(0, -8);
-    ctx.lineTo(0, 8);
+    ctx.arc(0, 0, 9, 0, Math.PI * 2);
+    ctx.moveTo(-9, 0);
+    ctx.lineTo(9, 0);
+    ctx.moveTo(0, -9);
+    ctx.lineTo(0, 9);
     ctx.stroke();
+    ctx.restore();
+
+    // Clear state badge above valve
+    ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
+    ctx.fillRect(-24, -24, 48, 12);
+    ctx.strokeStyle = vState.color;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(-24, -24, 48, 12);
+
+    ctx.fillStyle = vState.color;
+    ctx.font = "700 8px Segoe UI, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(vState.label, 0, -18);
+
     ctx.restore();
   }
 
