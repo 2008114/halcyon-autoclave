@@ -101,6 +101,8 @@
     steamSurgeTimer: 0,
     steamTransfers: 0,
     requiredTransfers: 2,
+    lastActiveValve: "VALVE_L",
+    stableScoreTimer: 0,
     unsafeTimer: 0,
     maxUnsafeTime: 4.0,
     safetyInterruptTimer: 0,
@@ -465,6 +467,15 @@
     const inSafeBand = state.pressure >= state.minSafePressure && state.pressure <= state.maxSafePressure;
     if (inSafeBand) {
       state.unsafeTimer = Math.max(0, state.unsafeTimer - dt * 1.5);
+      state.stableScoreTimer += dt;
+      if (state.stableScoreTimer >= 1.0) {
+        state.stableScoreTimer -= 1.0;
+        state.score += 15;
+        if (state.score > state.highScore) {
+          state.highScore = state.score;
+          localStorage.setItem("halcyon_autoclave_high_score", String(state.highScore));
+        }
+      }
       const rate = state.steamSurgeTimer > 0 ? 20 : 12;
       for (const tray of state.trays) {
         if (!tray.sterilized) {
@@ -651,6 +662,7 @@
   function cycleValveState(valveId) {
     state.valves[valveId] = (state.valves[valveId] + 1) % VALVE_STATES.length;
     state.valveSpin[valveId] = 8;
+    state.lastActiveValve = valveId;
     state.tutorial.valved = true;
     if (state.tutorial.step === 1) state.tutorial.step = 2;
 
@@ -1286,12 +1298,39 @@
     ctx.strokeRect(barX, barY, barW, barH);
 
     ctx.fillStyle = "#cbd5e1";
-    ctx.font = "600 12px Segoe UI, sans-serif";
+    ctx.font = "600 11px Segoe UI, sans-serif";
     ctx.fillText(
-      `PRESSURE ${Math.round(state.pressure)}% (TARGET ${state.targetPressure}%)  |  ${Math.round(state.temperature)}°C`,
+      `PRESSURE ${Math.round(state.pressure)}%  |  SAFE ${state.minSafePressure}%–${state.maxSafePressure}%  |  TARGET ${state.targetPressure}%`,
       barX,
       54
     );
+
+    // Secondary Autoclave Telemetry Strip (Valve, Sequence, Trays, Nodes, Safety)
+    const activeVLabel = state.lastActiveValve === "VALVE_L" ? "L" : "R";
+    const activeVState = VALVE_STATES[state.valves[state.lastActiveValve]].label;
+    const seqStr = state.valveSequence.map((v) => (v === "VALVE_L" ? "L" : "R")).join("→");
+    const t1 = Math.round(state.trays[0].progress);
+    const t2 = Math.round(state.trays[1].progress);
+    const safetyStatus =
+      state.safetyInterruptTimer > 0 || state.pressure > state.maxSafePressure
+        ? { text: "CRITICAL", color: "#ef4444" }
+        : state.pressure < state.minSafePressure
+        ? { text: "WARNING", color: "#f59e0b" }
+        : { text: "NOMINAL", color: "#34d399" };
+
+    ctx.fillStyle = "#94a3b8";
+    ctx.font = "600 11px Segoe UI, sans-serif";
+    ctx.fillText(
+      `VALVE ${activeVLabel}: ${activeVState}   |   SEQ: ${seqStr} (${state.sequenceStep}/${state.valveSequence.length})   |   TRAYS: ${t1}% / ${t2}%   |   NODES: ${state.steamTransfers}/${state.requiredTransfers}`,
+      36,
+      70
+    );
+
+    ctx.textAlign = "right";
+    ctx.fillStyle = safetyStatus.color;
+    ctx.font = "700 11px Segoe UI, sans-serif";
+    ctx.fillText(`SAFETY: ${safetyStatus.text}`, LOGICAL_WIDTH - 36, 70);
+    ctx.textAlign = "left";
 
     // Mode Selector
     let modeX = 646;
