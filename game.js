@@ -71,6 +71,8 @@
     player: {
       x: LOGICAL_WIDTH / 2,
       y: LOGICAL_HEIGHT / 2 + 40,
+      vx: 0,
+      vy: 0,
       radius: 16,
       speed: 290,
       cooldown: 0,
@@ -119,6 +121,9 @@
     ],
     eddiesEnabled: false,
     eddies: [],
+    frictionMode: "HIGH", // "HIGH" | "ZERO"
+    frictionTimer: 0,
+    frictionCycleDuration: 8.0,
     tutorial: {
       visible: true,
       step: 0, // 0: Move, 1: Valve, 2: Sequence, 3: Sterilize, 4: Done
@@ -326,7 +331,11 @@
     state.particles = [];
     state.player.x = LOGICAL_WIDTH / 2;
     state.player.y = LOGICAL_HEIGHT / 2 + 40;
+    state.player.vx = 0;
+    state.player.vy = 0;
     state.player.cooldown = 0;
+    state.frictionMode = "HIGH";
+    state.frictionTimer = 0;
     spawnLevel(state.level);
     state.currentState = GAME_STATES.PLAYING;
   }
@@ -487,18 +496,46 @@
     if (state.keys["KeyA"] || state.keys["ArrowLeft"]) moveX -= 1;
     if (state.keys["KeyD"] || state.keys["ArrowRight"]) moveX += 1;
 
+    // Alternating room friction cycle
+    state.frictionTimer += dt;
+    if (state.frictionTimer >= state.frictionCycleDuration) {
+      state.frictionTimer = 0;
+      state.frictionMode = state.frictionMode === "HIGH" ? "ZERO" : "HIGH";
+    }
+
     if (moveX !== 0 || moveY !== 0) {
       const len = Math.hypot(moveX, moveY);
-      state.player.x += (moveX / len) * state.player.speed * dt;
-      state.player.y += (moveY / len) * state.player.speed * dt;
+      const targetVx = (moveX / len) * state.player.speed;
+      const targetVy = (moveY / len) * state.player.speed;
+
+      if (state.frictionMode === "HIGH") {
+        state.player.vx = targetVx;
+        state.player.vy = targetVy;
+      } else {
+        // Zero-friction: smooth acceleration & momentum
+        state.player.vx += (targetVx - state.player.vx) * Math.min(1, dt * 3.5);
+        state.player.vy += (targetVy - state.player.vy) * Math.min(1, dt * 3.5);
+      }
       state.player.isMoving = true;
       state.player.walkPhase += dt * 12;
       if (moveX !== 0) state.player.facing = moveX > 0 ? 1 : -1;
       state.tutorial.moved = true;
       if (state.tutorial.step === 0) state.tutorial.step = 1;
     } else {
-      state.player.isMoving = false;
+      if (state.frictionMode === "HIGH") {
+        state.player.vx = 0;
+        state.player.vy = 0;
+      } else {
+        // Zero-friction: glide with low damping
+        const damping = Math.pow(0.985, dt * 60);
+        state.player.vx *= damping;
+        state.player.vy *= damping;
+      }
+      state.player.isMoving = Math.hypot(state.player.vx, state.player.vy) > 15;
     }
+
+    state.player.x += state.player.vx * dt;
+    state.player.y += state.player.vy * dt;
 
     // Clamp player inside chamber
     const pPad = state.player.radius + 6;
@@ -1455,8 +1492,13 @@
     );
 
     ctx.textAlign = "right";
-    ctx.fillStyle = safetyStatus.color;
+    const frictionColor = state.frictionMode === "HIGH" ? "#34d399" : "#38bdf8";
+    const frictionText = state.frictionMode === "HIGH" ? "HIGH" : "ZERO (SLIPPERY)";
+    ctx.fillStyle = frictionColor;
     ctx.font = "700 11px Segoe UI, sans-serif";
+    ctx.fillText(`FRICTION: ${frictionText}  |  `, LOGICAL_WIDTH - 135, 70);
+
+    ctx.fillStyle = safetyStatus.color;
     ctx.fillText(`SAFETY: ${safetyStatus.text}`, LOGICAL_WIDTH - 36, 70);
     ctx.textAlign = "left";
 
