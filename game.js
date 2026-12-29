@@ -41,9 +41,9 @@
   ];
 
   const VALVE_STATES = [
-    { id: "CLOSED", label: "CLOSED", color: "#ef4444", ventRate: 0 },
-    { id: "PARTIAL", label: "PARTIAL", color: "#f59e0b", ventRate: 1.2 },
-    { id: "OPEN", label: "OPEN", color: "#34d399", ventRate: 2.8 },
+    { id: "CLOSED", label: "CLOSED", color: "#ef4444", pressureRate: 2.2 },
+    { id: "PARTIAL", label: "PARTIAL", color: "#f59e0b", pressureRate: -0.8 },
+    { id: "OPEN", label: "OPEN", color: "#34d399", pressureRate: -3.2 },
   ];
 
   // ============================================================================
@@ -56,7 +56,10 @@
     level: 1,
     combo: 1,
     comboTimer: 0,
-    pressure: 18,
+    pressure: 45,
+    targetPressure: 55,
+    minSafePressure: 25,
+    maxSafePressure: 85,
     maxPressure: 100,
     temperature: 36,
     activeModeIndex: 0,
@@ -258,7 +261,10 @@
     state.level = 1;
     state.combo = 1;
     state.comboTimer = 0;
-    state.pressure = 18;
+    state.pressure = 45;
+    state.targetPressure = 55;
+    state.minSafePressure = 25;
+    state.maxSafePressure = 85;
     state.temperature = 36;
     state.activeModeIndex = 0;
     state.valves.VALVE_L = 0;
@@ -408,11 +414,11 @@
     // Resolve solid collisions with autoclave, nodes, platforms, and rocks
     resolvePlayerCollisions();
 
-    // Passive autoclave pressure & temperature drift (offset by open/partial valves)
-    const valveVent =
-      VALVE_STATES[state.valves.VALVE_L].ventRate +
-      VALVE_STATES[state.valves.VALVE_R].ventRate;
-    state.pressure = Math.max(10, state.pressure + (0.55 + state.specimens.length * 0.16 - valveVent) * dt);
+    // Dynamic pressure drift based on valve configuration + specimen load
+    const valveDelta =
+      VALVE_STATES[state.valves.VALVE_L].pressureRate +
+      VALVE_STATES[state.valves.VALVE_R].pressureRate;
+    state.pressure = Math.max(0, state.pressure + (valveDelta + state.specimens.length * 0.14) * dt);
     state.temperature = 34 + state.pressure * 0.85;
 
     // Update pulses
@@ -1141,23 +1147,41 @@
     ctx.font = "600 13px Segoe UI, sans-serif";
     ctx.fillText(`COMBO x${state.combo}`, 190, 52);
 
-    // Pressure Bar
+    // Pressure Bar with Safe Zone & Target Marker
     const barX = 330;
     const barY = 26;
     const barW = 280;
     const barH = 14;
-    const ratio = state.pressure / state.maxPressure;
+    const ratio = Math.max(0, Math.min(1, state.pressure / state.maxPressure));
+    const minSafeX = barX + (state.minSafePressure / state.maxPressure) * barW;
+    const maxSafeX = barX + (state.maxSafePressure / state.maxPressure) * barW;
+    const targetX = barX + (state.targetPressure / state.maxPressure) * barW;
 
     ctx.fillStyle = "#162230";
     ctx.fillRect(barX, barY, barW, barH);
-    ctx.fillStyle = ratio > 0.75 ? "#ef4444" : ratio > 0.5 ? "#f59e0b" : "#38bdf8";
+
+    // Safe operating zone highlight
+    ctx.fillStyle = "rgba(52, 211, 153, 0.14)";
+    ctx.fillRect(minSafeX, barY, maxSafeX - minSafeX, barH);
+
+    const inSafeZone = state.pressure >= state.minSafePressure && state.pressure <= state.maxSafePressure;
+    ctx.fillStyle = state.pressure > state.maxSafePressure ? "#ef4444" : !inSafeZone ? "#f59e0b" : "#38bdf8";
     ctx.fillRect(barX, barY, barW * ratio, barH);
+
+    // Target pressure marker
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(targetX - 1, barY - 2, 2, barH + 4);
+
     ctx.strokeStyle = "#2d4359";
     ctx.strokeRect(barX, barY, barW, barH);
 
     ctx.fillStyle = "#cbd5e1";
     ctx.font = "600 12px Segoe UI, sans-serif";
-    ctx.fillText(`PRESSURE ${Math.round(state.pressure)}%  |  TEMP ${Math.round(state.temperature)}°C`, barX, 54);
+    ctx.fillText(
+      `PRESSURE ${Math.round(state.pressure)}% (TARGET ${state.targetPressure}%)  |  ${Math.round(state.temperature)}°C`,
+      barX,
+      54
+    );
 
     // Mode Selector
     let modeX = 646;
