@@ -91,10 +91,12 @@
     valves: {
       VALVE_L: 0,
       VALVE_R: 0,
+      VALVE_C: 0,
     },
     valveSpin: {
       VALVE_L: 0,
       VALVE_R: 0,
+      VALVE_C: 0,
     },
     valveSequence: ["VALVE_L", "VALVE_R"],
     sequenceStep: 0,
@@ -172,6 +174,13 @@
     { id: "VALVE_R", label: "VENT RIGHT VALVE", x: AUTOCLAVE_CX + 115, y: AUTOCLAVE_CY - 6, r: 38 },
     { id: "TRAYS", label: "CYCLE SEALED TRAYS", x: AUTOCLAVE_CX, y: AUTOCLAVE_CY + 44, r: 46 },
   ];
+
+  // Level 2+ Connected Rooms & Second Autoclave
+  const LEVEL2_WALLS = [
+    { x: CHAMBER.x + 110, y: CHAMBER.y + 210, w: 220, h: 20 },
+    { x: CHAMBER.x + 430, y: CHAMBER.y + 210, w: 240, h: 20 },
+  ];
+  const AUX_VALVE = { id: "VALVE_C", label: "AUXILIARY VALVE", x: CHAMBER.x + CHAMBER.width - 150, y: CHAMBER.y + 340, r: 38 };
 
   // ============================================================================
   // 4. INPUT HANDLING (KEYBOARD & MOUSE)
@@ -298,8 +307,10 @@
     state.activeModeIndex = 0;
     state.valves.VALVE_L = 0;
     state.valves.VALVE_R = 0;
+    state.valves.VALVE_C = 0;
     state.valveSpin.VALVE_L = 0;
     state.valveSpin.VALVE_R = 0;
+    state.valveSpin.VALVE_C = 0;
     state.sequenceStep = 0;
     state.steamSurgeTimer = 0;
     state.steamTransfers = 0;
@@ -330,11 +341,22 @@
     state.steamTransfers = 0;
     state.requiredTransfers = Math.min(2 + Math.floor((level - 1) / 2), 4);
     state.eddiesEnabled = level > 1;
-    state.eddies = [];
-    state.trays = [
-      { id: 1, progress: 0, sterilized: false },
-      { id: 2, progress: 0, sterilized: false },
-    ];
+    state.eddies = level > 1
+      ? [
+          { x: CHAMBER.x + 220, y: CHAMBER.y + 320, vx: 38, vy: 22, r: 26 },
+          { x: CHAMBER.x + 620, y: CHAMBER.y + 150, vx: -34, vy: 28, r: 26 },
+        ]
+      : [];
+    state.trays = level === 1
+      ? [
+          { id: 1, progress: 0, sterilized: false },
+          { id: 2, progress: 0, sterilized: false },
+        ]
+      : [
+          { id: 1, progress: 0, sterilized: false },
+          { id: 2, progress: 0, sterilized: false },
+          { id: 3, progress: 0, sterilized: false },
+        ];
     const count = level === 1 ? 4 : Math.min(5 + level * 2, 22);
 
     for (let i = 0; i < count; i++) {
@@ -422,6 +444,7 @@
     state.steamReleaseCooldown = Math.max(0, state.steamReleaseCooldown - dt);
     state.valveSpin.VALVE_L = Math.max(0, state.valveSpin.VALVE_L - dt * 10);
     state.valveSpin.VALVE_R = Math.max(0, state.valveSpin.VALVE_R - dt * 10);
+    state.valveSpin.VALVE_C = Math.max(0, state.valveSpin.VALVE_C - dt * 10);
     state.screenShake = Math.max(0, state.screenShake - dt * 18);
 
     if (state.comboTimer > 0) {
@@ -463,9 +486,20 @@
     // Dynamic pressure drift based on valve configuration + specimen load
     const valveDelta =
       VALVE_STATES[state.valves.VALVE_L].pressureRate +
-      VALVE_STATES[state.valves.VALVE_R].pressureRate;
+      VALVE_STATES[state.valves.VALVE_R].pressureRate +
+      (state.level >= 2 ? VALVE_STATES[state.valves.VALVE_C].pressureRate * 0.6 : 0);
     state.pressure = Math.max(0, state.pressure + (valveDelta + state.specimens.length * 0.14) * dt);
     state.temperature = 34 + state.pressure * 0.85;
+
+    // Update moving moon-tide eddies in Level 2+
+    if (state.eddiesEnabled) {
+      for (const e of state.eddies) {
+        e.x += e.vx * dt;
+        e.y += e.vy * dt;
+        if (e.x - e.r < CHAMBER.x || e.x + e.r > CHAMBER.x + CHAMBER.width) e.vx *= -1;
+        if (e.y - e.r < CHAMBER.y || e.y + e.r > CHAMBER.y + CHAMBER.height) e.vy *= -1;
+      }
+    }
 
     // Sealed tray sterilization progress (only advances within safe pressure band)
     const inSafeBand = state.pressure >= state.minSafePressure && state.pressure <= state.maxSafePressure;
@@ -623,8 +657,9 @@
   function resolvePlayerCollisions() {
     const p = state.player;
 
-    // Circle vs Solid Rectangles (Autoclave Chamber & Stone Platforms)
-    for (const rect of SOLID_RECTS) {
+    // Circle vs Solid Rectangles (Autoclave Chamber, Stone Platforms, & Level 2+ Room Walls)
+    const activeRects = state.level >= 2 ? [...SOLID_RECTS, ...LEVEL2_WALLS] : SOLID_RECTS;
+    for (const rect of activeRects) {
       const closestX = Math.max(rect.x, Math.min(p.x, rect.x + rect.w));
       const closestY = Math.max(rect.y, Math.min(p.y, rect.y + rect.h));
       const dx = p.x - closestX;
@@ -655,7 +690,8 @@
   }
 
   function getNearbyControl() {
-    for (const ctrl of INTERACTABLES) {
+    const list = state.level >= 2 ? [...INTERACTABLES, AUX_VALVE] : INTERACTABLES;
+    for (const ctrl of list) {
       if (Math.hypot(state.player.x - ctrl.x, state.player.y - ctrl.y) <= ctrl.r) {
         return ctrl;
       }
@@ -670,7 +706,8 @@
     state.tutorial.valved = true;
     if (state.tutorial.step === 1) state.tutorial.step = 2;
 
-    const ctrl = INTERACTABLES.find((c) => c.id === valveId);
+    const list = state.level >= 2 ? [...INTERACTABLES, AUX_VALVE] : INTERACTABLES;
+    const ctrl = list.find((c) => c.id === valveId);
     const vState = VALVE_STATES[state.valves[valveId]];
     if (ctrl) {
       spawnParticles(ctrl.x, ctrl.y, vState.color, 10);
@@ -699,8 +736,9 @@
   }
 
   function tryClickValve(mx, my) {
-    for (const ctrl of INTERACTABLES) {
-      if ((ctrl.id === "VALVE_L" || ctrl.id === "VALVE_R") && Math.hypot(mx - ctrl.x, my - ctrl.y) <= 22) {
+    const list = state.level >= 2 ? [...INTERACTABLES, AUX_VALVE] : INTERACTABLES;
+    for (const ctrl of list) {
+      if ((ctrl.id === "VALVE_L" || ctrl.id === "VALVE_R" || ctrl.id === "VALVE_C") && Math.hypot(mx - ctrl.x, my - ctrl.y) <= 22) {
         cycleValveState(ctrl.id);
         return true;
       }
@@ -867,9 +905,10 @@
     // Industrial Autoclave Equipment (manifold pipes & submerged vents)
     drawAutoclaveEquipment();
 
-    // Submerged Stone Platforms
-    for (let i = 1; i < SOLID_RECTS.length; i++) {
-      const plat = SOLID_RECTS[i];
+    // Submerged Stone Platforms & Level 2+ Connected Room Walls
+    const activeRects = state.level >= 2 ? [...SOLID_RECTS, ...LEVEL2_WALLS] : SOLID_RECTS;
+    for (let i = 1; i < activeRects.length; i++) {
+      const plat = activeRects[i];
       ctx.fillStyle = "#1e2e3b";
       ctx.strokeStyle = "#334d5e";
       ctx.lineWidth = 2;
@@ -877,6 +916,43 @@
       ctx.roundRect(plat.x, plat.y, plat.w, plat.h, 6);
       ctx.fill();
       ctx.stroke();
+    }
+
+    // Level 2+ Auxiliary Autoclave Unit & 3rd Steam Valve
+    if (state.level >= 2) {
+      drawValveControl(AUX_VALVE.x, AUX_VALVE.y, state.valves.VALVE_C, state.valveSpin.VALVE_C);
+      ctx.fillStyle = "#94a3b8";
+      ctx.font = "700 9px Segoe UI, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("AUX VALVE C", AUX_VALVE.x, AUX_VALVE.y + 22);
+    }
+
+    // Moving Moon-Tide Eddies (Level 2+)
+    if (state.eddiesEnabled) {
+      for (const e of state.eddies) {
+        ctx.save();
+        ctx.translate(e.x, e.y);
+        ctx.rotate(state.time * 2.5);
+        ctx.strokeStyle = "rgba(103, 232, 249, 0.35)";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, e.r, 0, Math.PI * 1.4);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(0, 0, e.r * 0.6, Math.PI, Math.PI * 2.3);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    // Rising bioluminescent tidepool bubbles
+    ctx.fillStyle = "rgba(186, 230, 253, 0.25)";
+    for (let b = 0; b < 8; b++) {
+      const bx = CHAMBER.x + 80 + ((b * 107) % (CHAMBER.width - 160));
+      const by = CHAMBER.y + CHAMBER.height - ((state.time * (18 + b * 3) + b * 60) % (CHAMBER.height - 20));
+      ctx.beginPath();
+      ctx.arc(bx, by, 2 + (b % 3), 0, Math.PI * 2);
+      ctx.fill();
     }
 
     // Atmospheric volumetric light shafts
