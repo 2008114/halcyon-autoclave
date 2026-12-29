@@ -741,11 +741,15 @@
 
     // Check win/loss conditions
     const allTraysSterilized = state.trays.every((t) => t.sterilized);
+    const allNodesSterilized = state.nodes.every((n) => n.sterilized);
     const transfersComplete = state.steamTransfers >= state.requiredTransfers;
     if (state.pressure >= state.maxPressure) {
       state.pressure = state.maxPressure;
       state.currentState = GAME_STATES.GAME_OVER;
-    } else if (allTraysSterilized && (state.level === 1 || (state.specimens.length === 0 && transfersComplete))) {
+    } else if (
+      allTraysSterilized &&
+      (state.level === 1 || (state.specimens.length === 0 && transfersComplete && allNodesSterilized))
+    ) {
       state.currentState = GAME_STATES.LEVEL_CLEAR;
     }
   }
