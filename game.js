@@ -99,6 +99,8 @@
     valveSequence: ["VALVE_L", "VALVE_R"],
     sequenceStep: 0,
     steamSurgeTimer: 0,
+    steamTransfers: 0,
+    requiredTransfers: 2,
     unsafeTimer: 0,
     maxUnsafeTime: 4.0,
     safetyInterruptTimer: 0,
@@ -294,6 +296,8 @@
     state.valveSpin.VALVE_R = 0;
     state.sequenceStep = 0;
     state.steamSurgeTimer = 0;
+    state.steamTransfers = 0;
+    state.requiredTransfers = 2;
     state.unsafeTimer = 0;
     state.safetyInterruptTimer = 0;
     state.steamReleaseCooldown = 0;
@@ -317,6 +321,8 @@
   function spawnLevel(level) {
     state.specimens = [];
     state.levelTimer = 0;
+    state.steamTransfers = 0;
+    state.requiredTransfers = Math.min(2 + Math.floor((level - 1) / 2), 4);
     state.eddiesEnabled = level > 1;
     state.eddies = [];
     state.trays = [
@@ -590,10 +596,11 @@
 
     // Check win/loss conditions
     const allTraysSterilized = state.trays.every((t) => t.sterilized);
+    const transfersComplete = state.steamTransfers >= state.requiredTransfers;
     if (state.pressure >= state.maxPressure) {
       state.pressure = state.maxPressure;
       state.currentState = GAME_STATES.GAME_OVER;
-    } else if (state.specimens.length === 0 && allTraysSterilized) {
+    } else if (state.specimens.length === 0 && allTraysSterilized && transfersComplete) {
       state.currentState = GAME_STATES.LEVEL_CLEAR;
     }
   }
@@ -659,6 +666,7 @@
       if (state.sequenceStep >= state.valveSequence.length) {
         state.sequenceStep = 0;
         state.steamSurgeTimer = 1.6;
+        state.steamTransfers += 1;
         state.tutorial.sequenced = true;
         if (state.tutorial.step === 2) state.tutorial.step = 3;
         state.pressure = Math.max(10, state.pressure - 18);
@@ -984,7 +992,11 @@
 
     const seqText = state.valveSequence.map((v) => (v === "VALVE_L" ? "L" : "R")).join(" → ");
     ctx.fillStyle = state.steamSurgeTimer > 0 ? "#34d399" : "#38bdf8";
-    ctx.fillText(`SEQ: ${seqText} (${state.sequenceStep}/${state.valveSequence.length})`, cx, cy - 58);
+    ctx.fillText(
+      `SEQ: ${seqText} (${state.sequenceStep}/${state.valveSequence.length})  |  TRANSFERS: ${state.steamTransfers}/${state.requiredTransfers}`,
+      cx,
+      cy - 58
+    );
 
     ctx.restore();
   }
