@@ -693,6 +693,9 @@
         }
         // Automatic safety feedback: nudge pressure toward targetPressure
         state.pressure += (state.targetPressure - state.pressure) * 0.45;
+        for (const node of state.nodes) {
+          node.pressure += (state.targetPressure - node.pressure) * 0.45;
+        }
         spawnParticles(AUTOCLAVE_CX, AUTOCLAVE_CY, "#ef4444", 18);
       }
     }
@@ -877,7 +880,13 @@
         if (state.tutorial.step === 2) state.tutorial.step = 3;
         state.pressure = Math.max(10, state.pressure - 18);
         state.score += 250;
-        state.valveSequence = Math.random() < 0.5 ? ["VALVE_L", "VALVE_R"] : ["VALVE_R", "VALVE_L"];
+        if (state.level === 1) {
+          state.valveSequence = Math.random() < 0.5 ? ["VALVE_L", "VALVE_R"] : ["VALVE_R", "VALVE_L"];
+        } else {
+          state.valveSequence = Math.random() < 0.5
+            ? ["VALVE_L", "VALVE_R", "VALVE_C"]
+            : ["VALVE_C", "VALVE_R", "VALVE_L"];
+        }
         spawnParticles(AUTOCLAVE_CX, AUTOCLAVE_CY, "#bae6fd", 20);
       }
     } else {
