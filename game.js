@@ -99,6 +99,10 @@
     valveSequence: ["VALVE_L", "VALVE_R"],
     sequenceStep: 0,
     steamSurgeTimer: 0,
+    trays: [
+      { id: 1, progress: 0, sterilized: false },
+      { id: 2, progress: 0, sterilized: false },
+    ],
     specimens: [],
     pulses: [],
     particles: [],
@@ -293,6 +297,10 @@
   function spawnLevel(level) {
     state.specimens = [];
     state.levelTimer = 0;
+    state.trays = [
+      { id: 1, progress: 0, sterilized: false },
+      { id: 2, progress: 0, sterilized: false },
+    ];
     const count = Math.min(5 + level * 2, 22);
 
     for (let i = 0; i < count; i++) {
@@ -421,6 +429,22 @@
     state.pressure = Math.max(0, state.pressure + (valveDelta + state.specimens.length * 0.14) * dt);
     state.temperature = 34 + state.pressure * 0.85;
 
+    // Sealed tray sterilization progress (only advances within safe pressure band)
+    const inSafeBand = state.pressure >= state.minSafePressure && state.pressure <= state.maxSafePressure;
+    if (inSafeBand) {
+      const rate = state.steamSurgeTimer > 0 ? 20 : 12;
+      for (const tray of state.trays) {
+        if (!tray.sterilized) {
+          tray.progress = Math.min(100, tray.progress + rate * dt);
+          if (tray.progress >= 100) {
+            tray.sterilized = true;
+            state.score += 150;
+            spawnParticles(AUTOCLAVE_CX, AUTOCLAVE_CY + 20, "#34d399", 14);
+          }
+        }
+      }
+    }
+
     // Update pulses
     for (let i = state.pulses.length - 1; i >= 0; i--) {
       const p = state.pulses[i];
@@ -516,10 +540,11 @@
     }
 
     // Check win/loss conditions
+    const allTraysSterilized = state.trays.every((t) => t.sterilized);
     if (state.pressure >= state.maxPressure) {
       state.pressure = state.maxPressure;
       state.currentState = GAME_STATES.GAME_OVER;
-    } else if (state.specimens.length === 0) {
+    } else if (state.specimens.length === 0 && allTraysSterilized) {
       state.currentState = GAME_STATES.LEVEL_CLEAR;
     }
   }
@@ -858,11 +883,17 @@
     ctx.fill();
     ctx.stroke();
 
-    // Sealed Trays inside/below chamber
-    for (let t = 0; t < 2; t++) {
+    // Sealed Trays inside/below chamber with live sterilization progress
+    for (let t = 0; t < state.trays.length; t++) {
+      const tray = state.trays[t];
       const ty = cy + 14 + t * 11;
-      ctx.fillStyle = "#334155";
+      ctx.fillStyle = "#1e293b";
       ctx.fillRect(cx - 44, ty, 88, 7);
+
+      const fillW = (tray.progress / 100) * 88;
+      ctx.fillStyle = tray.sterilized ? "#34d399" : "#38bdf8";
+      ctx.fillRect(cx - 44, ty, fillW, 7);
+
       ctx.fillStyle = "#cbd5e1";
       ctx.fillRect(cx - 46, ty + 1, 4, 5);
       ctx.fillRect(cx + 42, ty + 1, 4, 5);
