@@ -107,6 +107,8 @@
       { id: 1, progress: 0, sterilized: false },
       { id: 2, progress: 0, sterilized: false },
     ],
+    eddiesEnabled: false,
+    eddies: [],
     specimens: [],
     pulses: [],
     particles: [],
@@ -304,11 +306,13 @@
   function spawnLevel(level) {
     state.specimens = [];
     state.levelTimer = 0;
+    state.eddiesEnabled = level > 1;
+    state.eddies = [];
     state.trays = [
       { id: 1, progress: 0, sterilized: false },
       { id: 2, progress: 0, sterilized: false },
     ];
-    const count = Math.min(5 + level * 2, 22);
+    const count = level === 1 ? 4 : Math.min(5 + level * 2, 22);
 
     for (let i = 0; i < count; i++) {
       const modeIndex = i % MODES.length;
