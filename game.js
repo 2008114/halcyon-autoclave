@@ -356,8 +356,8 @@
     state.eddiesEnabled = level > 1;
     state.eddies = level > 1
       ? [
-          { x: CHAMBER.x + 220, y: CHAMBER.y + 320, vx: 38, vy: 22, r: 26 },
-          { x: CHAMBER.x + 620, y: CHAMBER.y + 150, vx: -34, vy: 28, r: 26 },
+          { x: CHAMBER.x + 220, y: CHAMBER.y + 320, vx: 26, vy: 16, r: 12, maxR: 36, phase: "WARNING", timer: 0 },
+          { x: CHAMBER.x + 620, y: CHAMBER.y + 150, vx: -24, vy: 18, r: 12, maxR: 36, phase: "BLOCKING", timer: 1.5 },
         ]
       : [];
     state.nodes = level === 1
@@ -566,13 +566,34 @@
       }
     }
 
-    // Update moving moon-tide eddies in Level 2+
+    // Update moving receding moon-tide eddies in Level 2+
     if (state.eddiesEnabled) {
       for (const e of state.eddies) {
         e.x += e.vx * dt;
         e.y += e.vy * dt;
-        if (e.x - e.r < CHAMBER.x || e.x + e.r > CHAMBER.x + CHAMBER.width) e.vx *= -1;
-        if (e.y - e.r < CHAMBER.y || e.y + e.r > CHAMBER.y + CHAMBER.height) e.vy *= -1;
+        if (e.x - e.maxR < CHAMBER.x || e.x + e.maxR > CHAMBER.x + CHAMBER.width) e.vx *= -1;
+        if (e.y - e.maxR < CHAMBER.y || e.y + e.maxR > CHAMBER.y + CHAMBER.height) e.vy *= -1;
+
+        e.timer += dt;
+        if (e.phase === "WARNING") {
+          e.r = 14 + Math.sin(state.time * 10) * 3;
+          if (e.timer >= 2.5) {
+            e.phase = "BLOCKING";
+            e.timer = 0;
+          }
+        } else if (e.phase === "BLOCKING") {
+          e.r = Math.min(e.maxR, e.r + 48 * dt);
+          if (e.timer >= 4.5) {
+            e.phase = "RECEDING";
+            e.timer = 0;
+          }
+        } else if (e.phase === "RECEDING") {
+          e.r = Math.max(8, e.r - 32 * dt);
+          if (e.timer >= 2.0) {
+            e.phase = "WARNING";
+            e.timer = 0;
+          }
+        }
       }
     }
 
@@ -749,8 +770,9 @@
       }
     }
 
-    // Circle vs Solid Circles (Processing Nodes & Coastal Rocks)
-    for (const c of SOLID_CIRCLES) {
+    // Circle vs Solid Circles (Processing Nodes, Coastal Rocks, & Blocking Moon-Tide Eddies)
+    const activeEddies = state.eddiesEnabled ? state.eddies.filter((e) => e.phase === "BLOCKING") : [];
+    for (const c of [...SOLID_CIRCLES, ...activeEddies]) {
       const dx = p.x - c.x;
       const dy = p.y - c.y;
       const minDist = p.radius + c.r;
@@ -1002,20 +1024,42 @@
       ctx.fillText("AUX VALVE C", AUX_VALVE.x, AUX_VALVE.y + 22);
     }
 
-    // Moving Moon-Tide Eddies (Level 2+)
+    // Moving Receding Moon-Tide Eddies (Level 2+)
     if (state.eddiesEnabled) {
       for (const e of state.eddies) {
         ctx.save();
         ctx.translate(e.x, e.y);
-        ctx.rotate(state.time * 2.5);
-        ctx.strokeStyle = "rgba(103, 232, 249, 0.35)";
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.arc(0, 0, e.r, 0, Math.PI * 1.4);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.arc(0, 0, e.r * 0.6, Math.PI, Math.PI * 2.3);
-        ctx.stroke();
+
+        if (e.phase === "WARNING") {
+          // Visual warning indicator before route becomes blocked
+          ctx.setLineDash([5, 5]);
+          ctx.strokeStyle = Math.sin(state.time * 14) > 0 ? "#f59e0b" : "rgba(245, 158, 11, 0.35)";
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(0, 0, e.maxR, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          ctx.fillStyle = "#f59e0b";
+          ctx.font = "800 9px Segoe UI, sans-serif";
+          ctx.textAlign = "center";
+          ctx.fillText("SURGE!", 0, -e.maxR - 6);
+        } else {
+          ctx.rotate(state.time * (e.phase === "BLOCKING" ? 4.0 : 1.5));
+          ctx.fillStyle = e.phase === "BLOCKING" ? "rgba(14, 116, 144, 0.45)" : "rgba(14, 116, 144, 0.18)";
+          ctx.beginPath();
+          ctx.arc(0, 0, e.r, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.strokeStyle = e.phase === "BLOCKING" ? "#38bdf8" : "rgba(103, 232, 249, 0.4)";
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.arc(0, 0, e.r, 0, Math.PI * 1.4);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(0, 0, e.r * 0.6, Math.PI, Math.PI * 2.3);
+          ctx.stroke();
+        }
         ctx.restore();
       }
     }
