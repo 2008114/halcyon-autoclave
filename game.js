@@ -65,6 +65,10 @@
       radius: 16,
       speed: 290,
       cooldown: 0,
+      isMoving: false,
+      walkPhase: 0,
+      interactTimer: 0,
+      facing: 1,
     },
 
     mouse: {
@@ -284,6 +288,7 @@
     });
 
     state.player.cooldown = 0.18;
+    state.player.interactTimer = 0.22;
     state.pressure = Math.min(state.maxPressure, state.pressure + 1.4);
   }
 
@@ -313,6 +318,7 @@
 
     state.levelTimer += dt;
     state.player.cooldown = Math.max(0, state.player.cooldown - dt);
+    state.player.interactTimer = Math.max(0, state.player.interactTimer - dt);
     state.screenShake = Math.max(0, state.screenShake - dt * 18);
 
     if (state.comboTimer > 0) {
@@ -334,6 +340,11 @@
       const len = Math.hypot(moveX, moveY);
       state.player.x += (moveX / len) * state.player.speed * dt;
       state.player.y += (moveY / len) * state.player.speed * dt;
+      state.player.isMoving = true;
+      state.player.walkPhase += dt * 12;
+      if (moveX !== 0) state.player.facing = moveX > 0 ? 1 : -1;
+    } else {
+      state.player.isMoving = false;
     }
 
     // Clamp player inside chamber
@@ -682,25 +693,87 @@
     }
     ctx.globalAlpha = 1;
 
-    // Player Drone
+    // Playable Autoclave Operator Character
+    drawPlayerCharacter();
+  }
+
+  function drawPlayerCharacter() {
+    const p = state.player;
     const activeMode = MODES[state.activeModeIndex];
-    const angle = Math.atan2(state.mouse.y - state.player.y, state.mouse.x - state.player.x);
+    const aimAngle = Math.atan2(state.mouse.y - p.y, state.mouse.x - p.x);
+
+    // Idle breathing vs walking bob
+    const idleBob = Math.sin(state.time * 3.2) * 1.5;
+    const walkBob = p.isMoving ? Math.abs(Math.sin(p.walkPhase)) * -3.5 : 0;
+    const stride = p.isMoving ? Math.sin(p.walkPhase) * 6 : 0;
+    const interactRecoil = p.interactTimer > 0 ? Math.sin((p.interactTimer / 0.22) * Math.PI) * 4 : 0;
 
     ctx.save();
-    ctx.translate(state.player.x, state.player.y);
-    ctx.rotate(angle);
+    ctx.translate(p.x, p.y + idleBob + walkBob);
 
+    // Shallow water ripple at feet when walking
+    if (p.isMoving) {
+      const ripple = 12 + ((state.time * 24) % 10);
+      ctx.strokeStyle = "rgba(186, 230, 253, 0.32)";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.ellipse(0, 14, ripple, ripple * 0.35, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Boots / Legs (walking stride)
+    ctx.fillStyle = "#1e293b";
+    ctx.fillRect(-7 + stride * 0.6, 8, 5, 8);
+    ctx.fillRect(2 - stride * 0.6, 8, 5, 8);
+
+    // Backpack autoclave pressure tank
+    ctx.fillStyle = "#475569";
+    ctx.fillRect(-13 * p.facing - (p.facing === 1 ? 0 : 6), -8, 6, 16);
+    ctx.fillStyle = activeMode.color;
+    ctx.fillRect(-12 * p.facing - (p.facing === 1 ? 0 : 4), -4, 4, 8);
+
+    // Torso / Wetsuit
+    ctx.fillStyle = "#0f172a";
+    ctx.strokeStyle = "#334155";
+    ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.arc(0, 0, state.player.radius, 0, Math.PI * 2);
-    ctx.fillStyle = "#162433";
+    ctx.roundRect(-9, -8, 18, 18, 5);
     ctx.fill();
-    ctx.lineWidth = 2.5;
-    ctx.strokeStyle = activeMode.color;
     ctx.stroke();
 
-    // Nozzle barrel
+    // Helmet & Visor
+    ctx.fillStyle = "#1e293b";
+    ctx.beginPath();
+    ctx.arc(0, -13, 8.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = activeMode.color;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Visor glow
     ctx.fillStyle = activeMode.color;
-    ctx.fillRect(8, -3, 14, 6);
+    ctx.beginPath();
+    ctx.ellipse(p.facing * 3, -13, 4.5, 2.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Aimed Autoclave Nozzle Arm (with interaction recoil & flash)
+    ctx.save();
+    ctx.rotate(aimAngle);
+    ctx.translate(-interactRecoil, 0);
+
+    ctx.fillStyle = "#64748b";
+    ctx.fillRect(4, -3, 14, 6);
+    ctx.fillStyle = activeMode.color;
+    ctx.fillRect(16, -2.5, 5, 5);
+
+    if (p.interactTimer > 0.1) {
+      ctx.fillStyle = activeMode.glow;
+      ctx.beginPath();
+      ctx.arc(23, 0, 7, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
     ctx.restore();
   }
 
