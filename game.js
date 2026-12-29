@@ -512,9 +512,9 @@
         state.player.vx = targetVx;
         state.player.vy = targetVy;
       } else {
-        // Zero-friction: smooth acceleration & momentum
-        state.player.vx += (targetVx - state.player.vx) * Math.min(1, dt * 3.5);
-        state.player.vy += (targetVy - state.player.vy) * Math.min(1, dt * 3.5);
+        // Zero-friction: responsive counter-steering & momentum
+        state.player.vx += (targetVx - state.player.vx) * Math.min(1, dt * 5.0);
+        state.player.vy += (targetVy - state.player.vy) * Math.min(1, dt * 5.0);
       }
       state.player.isMoving = true;
       state.player.walkPhase += dt * 12;
@@ -839,8 +839,16 @@
   function tryClickValve(mx, my) {
     const list = state.level >= 2 ? [...INTERACTABLES, AUX_VALVE] : INTERACTABLES;
     for (const ctrl of list) {
-      if ((ctrl.id === "VALVE_L" || ctrl.id === "VALVE_R" || ctrl.id === "VALVE_C") && Math.hypot(mx - ctrl.x, my - ctrl.y) <= 22) {
-        cycleValveState(ctrl.id);
+      const hitR = ctrl.id === "TRAYS" ? 36 : 28;
+      if (Math.hypot(mx - ctrl.x, my - ctrl.y) <= hitR) {
+        if (ctrl.id === "TRAYS") {
+          state.pressure = Math.max(10, state.pressure - 8);
+          state.score += 50;
+          state.player.interactTimer = 0.25;
+          spawnParticles(ctrl.x, ctrl.y, "#34d399", 14);
+        } else {
+          cycleValveState(ctrl.id);
+        }
         return true;
       }
     }
