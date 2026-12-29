@@ -212,9 +212,13 @@
         fireSterilizerPulse();
       }
     } else if (state.currentState === GAME_STATES.LEVEL_CLEAR) {
-      advanceToNextLevel();
+      if (isInsideButton(pos.x, pos.y)) {
+        advanceToNextLevel();
+      }
     } else if (state.currentState === GAME_STATES.GAME_OVER) {
-      startNewGame();
+      if (isInsideButton(pos.x, pos.y)) {
+        startNewGame();
+      }
     }
   });
 
@@ -611,7 +615,7 @@
     if (state.pressure >= state.maxPressure) {
       state.pressure = state.maxPressure;
       state.currentState = GAME_STATES.GAME_OVER;
-    } else if (state.specimens.length === 0 && allTraysSterilized && transfersComplete) {
+    } else if (allTraysSterilized && (state.level === 1 || (state.specimens.length === 0 && transfersComplete))) {
       state.currentState = GAME_STATES.LEVEL_CLEAR;
     }
   }
@@ -1477,21 +1481,49 @@
     } else if (state.currentState === GAME_STATES.LEVEL_CLEAR) {
       ctx.fillStyle = "#34d399";
       ctx.font = "800 34px Segoe UI, sans-serif";
-      ctx.fillText(`CYCLE ${state.level} STERILIZED`, cx, cy - 22);
+      ctx.fillText(`LEVEL ${state.level} VICTORY!`, cx, cy - 42);
       ctx.fillStyle = "#cbd5e1";
       ctx.font = "500 16px Segoe UI, sans-serif";
-      ctx.fillText("Click or press ENTER to start the next cycle.", cx, cy + 22);
+      ctx.fillText(`All Sealed Trays Sterilized  |  Score: ${state.score}`, cx, cy - 4);
+      drawOverlayButton(cx, cy + 44, `PROCEED TO LEVEL ${state.level + 1}`, "#34d399");
     } else if (state.currentState === GAME_STATES.GAME_OVER) {
       ctx.fillStyle = "#ef4444";
-      ctx.font = "800 36px Segoe UI, sans-serif";
-      ctx.fillText("CONTAINMENT BREACH", cx, cy - 34);
+      ctx.font = "800 34px Segoe UI, sans-serif";
+      ctx.fillText("CONTAINMENT BREACH", cx, cy - 42);
       ctx.fillStyle = "#e2e8f0";
-      ctx.font = "600 18px Segoe UI, sans-serif";
-      ctx.fillText(`Final Score: ${state.score}   |   High Score: ${state.highScore}`, cx, cy + 8);
-      ctx.fillStyle = "#94a3b8";
-      ctx.font = "500 15px Segoe UI, sans-serif";
-      ctx.fillText("Click or press ENTER / R to restart.", cx, cy + 44);
+      ctx.font = "600 16px Segoe UI, sans-serif";
+      ctx.fillText(`Machine Failed  |  Final Score: ${state.score}  |  High Score: ${state.highScore}`, cx, cy - 4);
+      drawOverlayButton(cx, cy + 44, "RETRY LEVEL", "#ef4444");
     }
+  }
+
+  function isInsideButton(mx, my) {
+    const bx = LOGICAL_WIDTH / 2 - 120;
+    const by = LOGICAL_HEIGHT / 2 + 22;
+    return mx >= bx && mx <= bx + 240 && my >= by && my <= by + 44;
+  }
+
+  function drawOverlayButton(cx, cy, label, color) {
+    const w = 240;
+    const h = 44;
+    const bx = cx - w / 2;
+    const by = cy - h / 2;
+
+    ctx.save();
+    ctx.fillStyle = "rgba(15, 23, 42, 0.92)";
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(bx, by, w, h, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "700 14px Segoe UI, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(label, cx, cy);
+    ctx.restore();
   }
 
   // ============================================================================
