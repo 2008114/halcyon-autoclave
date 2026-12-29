@@ -111,6 +111,27 @@
     { x: CHAMBER.x + CHAMBER.width - 24, y: CHAMBER.y + 190, blades: 3, h: 40, color: "#15803d" },
   ];
 
+  // Solid colliders: Autoclave Chamber, Processing Nodes, and Stone Platforms
+  const AUTOCLAVE_CX = CHAMBER.x + CHAMBER.width / 2;
+  const AUTOCLAVE_CY = CHAMBER.y + 68;
+  const SOLID_RECTS = [
+    { x: AUTOCLAVE_CX - 64, y: AUTOCLAVE_CY - 34, w: 128, h: 74 }, // Central Pressure Chamber
+    { x: CHAMBER.x + 165, y: CHAMBER.y + 275, w: 96, h: 26 },     // Left Stone Platform
+    { x: CHAMBER.x + CHAMBER.width - 261, y: CHAMBER.y + 275, w: 96, h: 26 }, // Right Stone Platform
+  ];
+
+  const SOLID_CIRCLES = [
+    { x: AUTOCLAVE_CX - 190, y: AUTOCLAVE_CY + 8, r: 22 }, // Node A
+    { x: AUTOCLAVE_CX + 190, y: AUTOCLAVE_CY + 8, r: 22 }, // Node B
+    ...COASTAL_ROCKS.map((r) => ({ x: r.x, y: r.y, r: Math.min(r.rx, r.ry) * 0.85 })),
+  ];
+
+  const INTERACTABLES = [
+    { id: "VALVE_L", label: "VENT LEFT VALVE", x: AUTOCLAVE_CX - 115, y: AUTOCLAVE_CY - 6, r: 38 },
+    { id: "VALVE_R", label: "VENT RIGHT VALVE", x: AUTOCLAVE_CX + 115, y: AUTOCLAVE_CY - 6, r: 38 },
+    { id: "TRAYS", label: "CYCLE SEALED TRAYS", x: AUTOCLAVE_CX, y: AUTOCLAVE_CY + 44, r: 46 },
+  ];
+
   // ============================================================================
   // 4. INPUT HANDLING (KEYBOARD & MOUSE)
   // ============================================================================
@@ -187,6 +208,10 @@
 
     if (code === "KeyR" && (state.currentState === GAME_STATES.PLAYING || state.currentState === GAME_STATES.GAME_OVER || state.currentState === GAME_STATES.PAUSED)) {
       startNewGame();
+    }
+
+    if (code === "KeyF" && state.currentState === GAME_STATES.PLAYING) {
+      interactWithNearbyControl();
     }
 
     if (code === "Enter" || code === "Space") {
@@ -352,6 +377,9 @@
     state.player.x = Math.max(CHAMBER.x + pPad, Math.min(CHAMBER.x + CHAMBER.width - pPad, state.player.x));
     state.player.y = Math.max(CHAMBER.y + pPad, Math.min(CHAMBER.y + CHAMBER.height - pPad, state.player.y));
 
+    // Resolve solid collisions with autoclave, nodes, platforms, and rocks
+    resolvePlayerCollisions();
+
     // Passive autoclave pressure & temperature drift
     state.pressure += (0.55 + state.specimens.length * 0.16) * dt;
     state.temperature = 34 + state.pressure * 0.85;
@@ -456,6 +484,66 @@
       state.currentState = GAME_STATES.GAME_OVER;
     } else if (state.specimens.length === 0) {
       state.currentState = GAME_STATES.LEVEL_CLEAR;
+    }
+  }
+
+  function resolvePlayerCollisions() {
+    const p = state.player;
+
+    // Circle vs Solid Rectangles (Autoclave Chamber & Stone Platforms)
+    for (const rect of SOLID_RECTS) {
+      const closestX = Math.max(rect.x, Math.min(p.x, rect.x + rect.w));
+      const closestY = Math.max(rect.y, Math.min(p.y, rect.y + rect.h));
+      const dx = p.x - closestX;
+      const dy = p.y - closestY;
+      const distSq = dx * dx + dy * dy;
+
+      if (distSq < p.radius * p.radius) {
+        const dist = Math.sqrt(distSq) || 0.001;
+        const overlap = p.radius - dist;
+        p.x += (dx / dist) * overlap;
+        p.y += (dy / dist) * overlap;
+      }
+    }
+
+    // Circle vs Solid Circles (Processing Nodes & Coastal Rocks)
+    for (const c of SOLID_CIRCLES) {
+      const dx = p.x - c.x;
+      const dy = p.y - c.y;
+      const minDist = p.radius + c.r;
+      const dist = Math.hypot(dx, dy) || 0.001;
+
+      if (dist < minDist) {
+        const overlap = minDist - dist;
+        p.x += (dx / dist) * overlap;
+        p.y += (dy / dist) * overlap;
+      }
+    }
+  }
+
+  function getNearbyControl() {
+    for (const ctrl of INTERACTABLES) {
+      if (Math.hypot(state.player.x - ctrl.x, state.player.y - ctrl.y) <= ctrl.r) {
+        return ctrl;
+      }
+    }
+    return null;
+  }
+
+  function interactWithNearbyControl() {
+    const ctrl = getNearbyControl();
+    if (!ctrl || state.player.cooldown > 0) return;
+
+    state.player.cooldown = 0.35;
+    state.player.interactTimer = 0.25;
+
+    if (ctrl.id === "VALVE_L" || ctrl.id === "VALVE_R") {
+      state.pressure = Math.max(10, state.pressure - 12);
+      spawnParticles(ctrl.x, ctrl.y, "#bae6fd", 14);
+    } else if (ctrl.id === "TRAYS") {
+      state.pressure = Math.max(10, state.pressure - 8);
+      state.score += 50;
+      spawnParticles(ctrl.x, ctrl.y, "#34d399", 14);
     }
   }
 
@@ -601,6 +689,18 @@
 
     // Industrial Autoclave Equipment (manifold pipes & submerged vents)
     drawAutoclaveEquipment();
+
+    // Submerged Stone Platforms
+    for (let i = 1; i < SOLID_RECTS.length; i++) {
+      const plat = SOLID_RECTS[i];
+      ctx.fillStyle = "#1e2e3b";
+      ctx.strokeStyle = "#334d5e";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(plat.x, plat.y, plat.w, plat.h, 6);
+      ctx.fill();
+      ctx.stroke();
+    }
 
     // Atmospheric volumetric light shafts
     const shaftGrad = ctx.createLinearGradient(CHAMBER.x + 120, CHAMBER.y, CHAMBER.x + 340, CHAMBER.y + CHAMBER.height);
@@ -825,6 +925,28 @@
 
     // Playable Autoclave Operator Character
     drawPlayerCharacter();
+
+    // Nearby Machine Control Interaction Prompt
+    if (state.currentState === GAME_STATES.PLAYING) {
+      const nearby = getNearbyControl();
+      if (nearby) {
+        ctx.save();
+        ctx.fillStyle = "rgba(15, 23, 42, 0.88)";
+        ctx.strokeStyle = "#38bdf8";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.roundRect(nearby.x - 78, nearby.y - 42, 156, 22, 5);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = "#e2e8f0";
+        ctx.font = "700 10px Segoe UI, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(`[F] ${nearby.label}`, nearby.x, nearby.y - 31);
+        ctx.restore();
+      }
+    }
   }
 
   function drawPlayerCharacter() {
