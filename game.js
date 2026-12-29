@@ -625,25 +625,155 @@
   }
 
   function drawAutoclaveEquipment() {
-    // Left & right brass/steel manifold pipes
-    ctx.fillStyle = "#334155";
-    ctx.fillRect(CHAMBER.x, CHAMBER.y + 85, 14, 150);
-    ctx.fillRect(CHAMBER.x + CHAMBER.width - 14, CHAMBER.y + 180, 14, 150);
+    const cx = CHAMBER.x + CHAMBER.width / 2;
+    const cy = CHAMBER.y + 68;
+    const nodeAX = cx - 190;
+    const nodeBX = cx + 190;
+    const nodeY = cy + 8;
 
-    // Pipe flanges & rivets
-    ctx.fillStyle = "#64748b";
-    ctx.fillRect(CHAMBER.x - 2, CHAMBER.y + 100, 18, 8);
-    ctx.fillRect(CHAMBER.x - 2, CHAMBER.y + 210, 18, 8);
-    ctx.fillRect(CHAMBER.x + CHAMBER.width - 16, CHAMBER.y + 195, 18, 8);
-    ctx.fillRect(CHAMBER.x + CHAMBER.width - 16, CHAMBER.y + 305, 18, 8);
+    ctx.save();
 
-    // Active indicator LEDs on autoclave manifolds
-    const ledColor = state.pressure > 75 ? "#ef4444" : "#38bdf8";
-    ctx.fillStyle = ledColor;
+    // 1. Steam Pipes connecting Node A -> Central Chamber -> Node B
+    ctx.strokeStyle = "#475569";
+    ctx.lineWidth = 12;
+    ctx.lineCap = "round";
     ctx.beginPath();
-    ctx.arc(CHAMBER.x + 7, CHAMBER.y + 155, 3, 0, Math.PI * 2);
-    ctx.arc(CHAMBER.x + CHAMBER.width - 7, CHAMBER.y + 250, 3, 0, Math.PI * 2);
+    ctx.moveTo(nodeAX, nodeY);
+    ctx.lineTo(nodeBX, nodeY);
+    ctx.stroke();
+
+    ctx.strokeStyle = "#94a3b8";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(nodeAX, nodeY - 2);
+    ctx.lineTo(nodeBX, nodeY - 2);
+    ctx.stroke();
+
+    // Animated steam flow pulses along pipes
+    const flowOffset = (state.time * 48) % 36;
+    ctx.fillStyle = "rgba(186, 230, 253, 0.55)";
+    for (let x = nodeAX + flowOffset; x < nodeBX; x += 36) {
+      ctx.beginPath();
+      ctx.arc(x, nodeY, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 2. Valve Controls (left & right pipe junctions)
+    drawValveControl(cx - 115, nodeY - 14, state.time * (1 + state.pressure / 50));
+    drawValveControl(cx + 115, nodeY - 14, -state.time * (1 + state.pressure / 50));
+
+    // 3. Central Pressure Chamber
+    ctx.fillStyle = "#1e293b";
+    ctx.strokeStyle = "#64748b";
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.roundRect(cx - 64, cy - 34, 128, 74, 12);
     ctx.fill();
+    ctx.stroke();
+
+    // Chamber viewport window
+    const chamberGlow = state.pressure > 75 ? "rgba(239, 68, 68, 0.35)" : "rgba(56, 189, 248, 0.28)";
+    ctx.fillStyle = chamberGlow;
+    ctx.strokeStyle = "#38bdf8";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(cx - 42, cy - 22, 84, 30, 6);
+    ctx.fill();
+    ctx.stroke();
+
+    // Sealed Trays inside/below chamber
+    for (let t = 0; t < 2; t++) {
+      const ty = cy + 14 + t * 11;
+      ctx.fillStyle = "#334155";
+      ctx.fillRect(cx - 44, ty, 88, 7);
+      ctx.fillStyle = "#cbd5e1";
+      ctx.fillRect(cx - 46, ty + 1, 4, 5);
+      ctx.fillRect(cx + 42, ty + 1, 4, 5);
+    }
+
+    // 4. Pressure Gauge (mounted on top of Central Chamber)
+    drawPressureGauge(cx, cy - 38, state.pressure / state.maxPressure);
+
+    // 5. Two Connected Processing Nodes (Node A: Input, Node B: Output)
+    drawProcessingNode(nodeAX, nodeY, "NODE A", "IN", "#38bdf8");
+    drawProcessingNode(nodeBX, nodeY, "NODE B", "OUT", "#34d399");
+
+    // 6. Component Labels
+    ctx.fillStyle = "#cbd5e1";
+    ctx.font = "700 10px Segoe UI, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("PRESSURE CHAMBER", cx, cy + 50);
+    ctx.fillText("SEALED TRAYS", cx, cy + 31);
+    ctx.fillText("STEAM PIPES", cx - 115, nodeY + 22);
+    ctx.fillText("VALVES", cx + 115, nodeY + 22);
+
+    ctx.restore();
+  }
+
+  function drawValveControl(x, y, angle) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.fillStyle = "#475569";
+    ctx.fillRect(-2, 0, 4, 14);
+    ctx.rotate(angle);
+    ctx.strokeStyle = "#f59e0b";
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, 8, 0, Math.PI * 2);
+    ctx.moveTo(-8, 0);
+    ctx.lineTo(8, 0);
+    ctx.moveTo(0, -8);
+    ctx.lineTo(0, 8);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawPressureGauge(x, y, ratio) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.fillStyle = "#0f172a";
+    ctx.strokeStyle = "#94a3b8";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, 14, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    const needleAngle = -Math.PI * 0.8 + ratio * Math.PI * 1.6;
+    ctx.strokeStyle = ratio > 0.75 ? "#ef4444" : "#38bdf8";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(Math.cos(needleAngle) * 10, Math.sin(needleAngle) * 10);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawProcessingNode(x, y, name, ioLabel, color) {
+    ctx.save();
+    ctx.translate(x, y);
+
+    ctx.fillStyle = "#162230";
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, 22, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Input/Output Indicator LED
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(0, -8, 4, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = "#e2e8f0";
+    ctx.font = "700 9px Segoe UI, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(ioLabel, 0, 6);
+    ctx.fillStyle = "#94a3b8";
+    ctx.fillText(name, 0, 34);
+    ctx.restore();
   }
 
   function drawEntities() {
